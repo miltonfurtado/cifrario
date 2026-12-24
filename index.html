@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cifrário</title>
+<meta name="claude:search" content="Cifras para músicos: peça uma música, analise um arquivo de áudio ou o som do microfone e veja a letra sincronizada com os acordes em nível básico, intermediário ou avançado. Sugere a letra encontrada na internet para aceitar. Também escreva ou cole a letra com acordes, mude o tom, use capotraste, veja graus e diagramas de violão, cavaquinho, ukulele e teclado, toque junto e exporte em PDF. Folha branca, acordes em vermelho. Chord recognition, songbook, ChordPro.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,400..800&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <button id="menu" aria-expanded="false" aria-controls="lib">Músicas</button>
+  <strong>Cifrário</strong>
+  <button id="ask-top">Pedir</button>
+  <div class="seg" role="group" aria-label="Modo">
+    <button id="v-cifra" aria-pressed="true">Cifra</button>
+    <button id="v-editar" aria-pressed="false">Editar</button>
+  </div>
+  <span id="status" role="status"></span>
+  <details id="exp"><summary>Exportar</summary><div>
+    <button data-x="pdf" class="dl">Baixar PDF</button>
+    <button data-x="cho" class="dl">Baixar ChordPro (.txt)</button>
+    <button data-x="copy">Copiar cifra no tom atual</button>
+    <button data-x="copycho">Copiar ChordPro</button>
+  </div></details>
+</header>
+<main>
+  <nav id="lib" aria-label="Músicas">
+    <button id="ask-open">Pedir uma cifra</button>
+    <input id="q" type="search" placeholder="Buscar música ou artista" aria-label="Buscar música ou artista">
+    <div class="two"><button id="new">Nova cifra</button><label class="btn" for="file">Importar</label><input id="file" type="file" accept=".txt,.cho,.pro,.chordpro,.chopro,.crd,text/plain" multiple></div>
+    <div id="list"></div>
+  </nav>
+  <section id="ed" aria-label="Editor">
+    <div class="meta">
+      <label class="w2">Título<input id="f-title" autocomplete="off"></label>
+      <label class="w2">Artista ou compositor<input id="f-artist" autocomplete="off"></label>
+      <label>Tom escrito<select id="f-key"></select></label>
+      <label>Andamento<input id="f-tempo" inputmode="numeric" placeholder="bpm"></label>
+      <label>Compasso<select id="f-time"><option>4/4<option>2/4<option>3/4<option>6/8<option>2/2<option>5/4<option>12/8</select></label>
+      <button id="guess">Detectar tom</button>
+    </div>
+    <div class="fix" id="fix" hidden>
+      <span>Ajustar a análise</span>
+      <button id="fx-n">Buscar a letra na internet</button><button id="fx-y">Extrair a letra do áudio</button><button id="fx-p">Corrigir ou colar a letra</button>
+      <label>Idioma do canto <select id="ly-g"><option value="auto">Automático<option value="pt" selected>Português<option value="en">Inglês<option value="es">Espanhol<option value="fr">Francês<option value="it">Italiano</select></label>
+      <button id="fx-l">Compasso começa 1 tempo antes</button><button id="fx-r">1 tempo depois</button>
+      <button id="fx-h">Metade do andamento</button><button id="fx-d">Dobro do andamento</button><button id="fx-re">Analisar de novo com este andamento</button>
+    </div>
+    <div class="pal scroll" id="pal" aria-label="Campo harmônico"></div>
+    <textarea id="f-body" spellcheck="false" aria-label="Letra com acordes" placeholder="Escreva os acordes entre colchetes, antes da sílaba:&#10;&#10;[Refrão]&#10;[G]Canta que a [D/F#]noite vem&#10;&#10;Ou cole uma cifra com os acordes na linha de cima da letra."></textarea>
+    <p id="warn"></p>
+  </section>
+  <section id="view" aria-label="Cifra">
+    <div class="tools scroll">
+      <div class="grp lv" role="group" aria-label="Nível dos acordes"><button id="lv-bas">Básico</button><button id="lv-int">Intermediário</button><button id="lv-adv">Avançado</button></div>
+      <div class="grp"><span>Tom</span><button id="dn" aria-label="Descer meio tom">−</button><select id="to" aria-label="Tom"></select><button id="up" aria-label="Subir meio tom">+</button></div>
+      <label class="grp"><span>Capo</span><select id="capo"></select></label>
+      <label class="grp"><span>Acordes</span><select id="deg"><option value="">Cifra</option><option value="1">Graus</option></select></label>
+      <label class="grp"><span>Diagramas</span><select id="inst"></select></label>
+      <div class="grp"><span>Letra</span><button id="sm" aria-label="Diminuir letra">A−</button><button id="lg" aria-label="Aumentar letra">A+</button></div>
+      <button id="cols" class="tg" aria-pressed="false">2 colunas</button>
+    </div>
+    <div id="ly" hidden><p id="ly-t" role="status"></p><div class="meter" id="ly-m"><i id="ly-b"></i></div><div class="row"><button id="ly-n">Buscar a letra na internet</button><button id="ly-go">Extrair do áudio</button><button id="ly-p">Corrigir ou colar a letra</button><button id="ly-x">Cancelar</button></div></div>
+    <div id="page" tabindex="0"><article id="sheet"></article></div>
+    <div class="stage" id="player" hidden>
+      <button id="pl-go" class="go" aria-pressed="false">Tocar</button>
+      <input id="pl-pos" type="range" min="0" max="100" step="0.1" value="0" aria-label="Posição na música">
+      <span id="pl-t">0:00</span>
+      <select id="pl-rate" aria-label="Velocidade do áudio"><option value="1">100%</option><option value=".85">85%</option><option value=".7">70%</option><option value=".5">50%</option></select>
+      <label class="btn" for="pl-file" id="pl-att">Anexar áudio para tocar junto</label><input id="pl-file" class="vh" type="file" accept="audio/*,video/*">
+    </div>
+    <div class="stage">
+      <button id="roll" class="go" aria-pressed="false">Rolar</button>
+      <label>Velocidade<input id="speed" type="range" min="4" max="90" step="1"></label>
+      <button id="met" class="go" aria-pressed="false"><i id="beat"></i><span id="bpm">Metrônomo</span></button>
+      <button id="full">Tela cheia</button>
+    </div>
+  </section>
+</main>
+<dialog id="ask" aria-labelledby="ask-h">
+  <div class="dh"><h2 id="ask-h">Pedir uma cifra</h2><button id="ask-x">Fechar</button></div>
+  <form id="ask-f"><input id="ask-q" type="search" placeholder="Música e artista, ou link" aria-label="Música e artista, ou link do Spotify ou YouTube" autocomplete="off"><button>Buscar</button></form>
+  <p id="ask-m" role="status"></p>
+  <div id="ask-r"></div>
+  <div id="ask-s">
+    <h3 id="ask-c">Escolha o áudio que será analisado</h3>
+    <label class="btn big" for="ask-file">Arquivo de áudio ou vídeo<small>MP3, WAV, M4A, MP4 e outros. É o caminho mais preciso.</small></label><input id="ask-file" class="vh" type="file" accept="audio/*,video/*">
+    <button class="big" id="ask-mic">Ouvir pelo microfone<small>Toque a música no Spotify ou no YouTube, em caixa de som. A gravação é descartada depois da análise.</small></button>
+    <button class="big" id="ask-sp" hidden>Tocar no meu Spotify e ouvir<small>Inicia a faixa escolhida no aparelho ativo do Spotify.</small></button>
+    <p class="links"><a id="ask-ls" target="_blank" rel="noopener" hidden>Abrir no Spotify</a> <a id="ask-ly" target="_blank" rel="noopener" href="https://www.youtube.com/">Procurar no YouTube</a></p>
+  </div>
+  <div id="ask-w" hidden><h3 id="ask-wt">Analisando</h3><div class="meter"><i id="ask-b"></i></div><p id="ask-wd"></p><button id="ask-stop" class="go" aria-pressed="true" hidden>Parar e analisar</button></div>
+</dialog>
+<dialog id="paste" aria-labelledby="paste-h">
+  <div class="dh"><h2 id="paste-h">Letra da música</h2><button id="paste-x">Fechar</button></div>
+  <p>Corrija o que foi ouvido errado, ou apague tudo e cole a letra certa, um verso por linha. O tempo de cada palavra e os acordes são encaixados de novo.</p>
+  <textarea id="paste-t" rows="14" aria-label="Letra da música, um verso por linha"></textarea>
+  <button id="paste-ok" class="go" aria-pressed="true">Sincronizar com os acordes</button>
+</dialog>
+<dialog id="find" aria-labelledby="find-h">
+  <div class="dh"><h2 id="find-h">Letra da internet</h2><button id="find-x">Fechar</button></div>
+  <p id="find-m" role="status"></p>
+  <div id="find-w" hidden><p class="links" id="find-k"></p><textarea id="find-p" rows="5" aria-label="Cole aqui a letra" placeholder="Cole aqui a letra"></textarea></div>
+  <div id="find-c" hidden><h3 id="find-t"></h3><p id="find-i"></p><div id="find-l" tabindex="0"></div>
+    <button id="find-y" class="go" aria-pressed="true">Usar esta letra</button><div class="two"><button id="find-n">Ver outra</button><button id="find-z">Nenhuma serve</button></div></div>
+</dialog>
+<div id="toast" role="status"></div>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script defer src="theory.js"></script>
+<script defer src="pdf.js"></script>
+<script defer src="lyrics.js"></script>
+<script defer src="find.js"></script>
+<script defer src="listen.js"></script>
+<script defer src="app.js"></script>
+</body>
+</html>
