@@ -6,7 +6,7 @@
 <title>Cifrário</title>
 <meta name="claude:search" content="Cifras para músicos: peça uma música, analise um arquivo de áudio ou o som do microfone e veja a letra sincronizada com os acordes em nível básico, intermediário ou avançado. Sugere a letra encontrada na internet para aceitar. Também escreva ou cole a letra com acordes, mude o tom, use capotraste, veja graus e diagramas de violão, cavaquinho, ukulele e teclado, toque junto e exporte em PDF. Folha branca, acordes em vermelho. Chord recognition, songbook, ChordPro.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,400..800&display=swap">
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <header>
@@ -62,7 +62,7 @@
       <div class="grp"><span>Letra</span><button id="sm" aria-label="Diminuir letra">A−</button><button id="lg" aria-label="Aumentar letra">A+</button></div>
       <button id="cols" class="tg" aria-pressed="false">2 colunas</button>
     </div>
-    <div id="ly" hidden><p id="ly-t" role="status"></p><div class="meter" id="ly-m"><i id="ly-b"></i></div><div class="row"><button id="ly-n">Buscar a letra na internet</button><button id="ly-go">Ler do áudio</button><button id="ly-p">Corrigir ou colar a letra</button><button id="ly-x">Cancelar</button></div></div>
+    <div id="ly" hidden><p id="ly-t" role="status"></p><div class="meter" id="ly-m"><i id="ly-b"></i></div><div class="row"><button id="ly-n">Buscar a letra na internet</button><button id="ly-go">Rascunho pelo áudio</button><button id="ly-p">Corrigir ou colar a letra</button><button id="ly-x">Cancelar</button></div></div>
     <div id="page" tabindex="0"><article id="sheet"></article></div>
     <div class="stage" id="player" hidden>
       <button id="pl-go" class="go" aria-pressed="false">Tocar</button>
@@ -101,18 +101,20 @@
 </dialog>
 <dialog id="find" aria-labelledby="find-h">
   <div class="dh"><h2 id="find-h">Letra da internet</h2><button id="find-x">Fechar</button></div>
+  <form id="find-f" class="row"><input id="find-q" type="search" enterkeyhint="search" autocomplete="off" aria-label="Música e artista" placeholder="Música e artista"><button>Buscar</button></form>
   <p id="find-m" role="status"></p>
   <div id="find-w" hidden><p class="links" id="find-k"></p><textarea id="find-p" rows="5" aria-label="Cole aqui a letra" placeholder="Cole aqui a letra"></textarea></div>
   <div id="find-c" hidden><h3 id="find-t"></h3><p id="find-i"></p><div id="find-l" tabindex="0"></div>
     <button id="find-y" class="go" aria-pressed="true">Usar esta letra</button><div class="two"><button id="find-n">Ver outra</button><button id="find-z">Nenhuma serve</button></div></div>
+  <button id="find-d" hidden>Usar o rascunho ouvido do áudio (pode ter muitos erros)</button>
 </dialog>
 <div id="toast" role="status"></div>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script defer src="theory.js?v=2"></script>
-<script defer src="pdf.js?v=2"></script>
-<script defer src="lyrics.js?v=2"></script>
-<script defer src="find.js?v=2"></script>
-<script defer src="listen.js?v=2"></script>
-<script defer src="app.js?v=2"></script>
+<script defer src="theory.js?v=3"></script>
+<script defer src="pdf.js?v=3"></script>
+<script defer src="lyrics.js?v=3"></script>
+<script defer src="find.js?v=3"></script>
+<script defer src="listen.js?v=3"></script>
+<script defer src="app.js?v=3"></script>
 </body>
 </html>

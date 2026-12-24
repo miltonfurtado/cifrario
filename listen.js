@@ -47,7 +47,7 @@ function run(x, opt) {
       const go = () => setTimeout(() => { try { ok(Analysis.analyze(x, opt)); } catch (e) { no(e); } }, 60);
       if (typeof Analysis !== 'undefined') return go(); const s = document.createElement('script'); s.src = 'analysis.js'; s.onload = go; s.onerror = () => no(Error('motor')); document.head.append(s);
     };
-    try { w = new Worker('analysis.js?v=2'); } catch { return local(); }
+    try { w = new Worker('analysis.js?v=3'); } catch { return local(); }
     let begun = false;
     w.onmessage = e => { begun = true; const d = e.data; if ('p' in d) return prog(d.p); w.terminate(); d.ok ? ok(d.ok) : no(Error(d.err)); };
     w.onerror = e => { e.preventDefault?.(); w.terminate(); begun ? no(Error('motor')) : local(); };
@@ -72,14 +72,25 @@ async function analyse(x, src, url, title) {
   const key = keyOf(r), sh = T.sheet(r, key); if (!sh.times.length) throw Error('silencio');
   App.create({ title: p.title || title || '', artist: p.artist || '', link: p.link || '', src, key, tempo: String(r.bpm), time: r.m + '/4', body: sh.body, an: pack(r) });
   const id = App.song().id; pcm[id] = x; if (url) media[id] = url;
-  pick = null; dlg.close(); App.mode(false); player(); App.say('Acordes prontos'); bar(); hold[id] = true; if (!touch) extract(id); const next = () => { hold[id] = false; if (ears[id] && !wish[id]) land(id); }; Find.auto(id, next).then(hit => { if (!hit) next(); });
+  pick = null; dlg.close(); App.mode(false); player(); App.say('Acordes prontos'); bar(); if (!touch) extract(id); Find.auto(id);
 }
 const pack = r => JSON.stringify({ t: r.t, c: r.c, m: r.m, p: r.p, bpm: r.bpm, ...(r.l ? { l: r.l } : {}) });
 const keyOf = r => { const s = []; r.c.forEach(([b, n], i) => { const len = (r.c[i + 1]?.[0] ?? r.t.length - 1) - b; if (n) for (let k = 0; k < Math.min(4, Math.ceil(len / 2)); k++) s.push(n); }); return T.guess(T.parse(s.join(' '))); };
 const fail = e => { console.warn(e); panel(false); $('ask-m').textContent = WHY[e?.message] || 'Não consegui ler o áudio. Tente MP3, WAV, M4A ou MP4 sem proteção.'; };
+// Título e artista gravados no próprio arquivo (ID3 do MP3, átomos do M4A/MP4).
+async function tags(f) {
+  const o = { title: '', artist: '' }; try {
+    const h = new Uint8Array(await f.slice(0, 10).arrayBuffer()), sz = (b, i) => b[i] << 21 | b[i + 1] << 14 | b[i + 2] << 7 | b[i + 3], u32 = (b, i) => (b[i] << 24 | b[i + 1] << 16 | b[i + 2] << 8 | b[i + 3]) >>> 0;
+    if (h[0] === 73 && h[1] === 68 && h[2] === 51) {
+      const v = h[3], b = new Uint8Array(await f.slice(10, 10 + Math.min(sz(h, 6), 4e6)).arrayBuffer()); for (let i = 0; v > 2 && i + 10 < b.length && b[i];) { const k = String.fromCharCode(...b.subarray(i, i + 4)), n = v === 4 ? sz(b, i + 4) : u32(b, i + 4); if (!n || i + 10 + n > b.length) break; const w = { TIT2: 'title', TPE1: 'artist' }[k]; if (w) { const e = b[i + 10], d = b.subarray(i + 11, i + 10 + n); o[w] = new TextDecoder(e === 1 ? d[0] === 0xFE ? 'utf-16be' : 'utf-16le' : e === 2 ? 'utf-16be' : e === 3 ? 'utf-8' : 'windows-1252').decode(d).split('\0')[0].replace(/^\uFEFF/, '').trim(); } i += 10 + n; }
+    } else if (/\.(m4a|mp4|m4v|mov)$/i.test(f.name)) {
+      for (const from of [0, Math.max(0, f.size - 3e6)]) { const b = new Uint8Array(await f.slice(from, from + 3e6).arrayBuffer()); for (let i = 4; i < b.length - 24; i++) if (b[i] === 0xA9) { const k = String.fromCharCode(b[i + 1], b[i + 2], b[i + 3]), w = { nam: 'title', ART: 'artist' }[k]; if (w && !o[w] && String.fromCharCode(...b.subarray(i + 8, i + 12)) === 'data') o[w] = new TextDecoder().decode(b.subarray(i + 20, i + 4 + u32(b, i + 4))).trim(); } if (o.title) break; }
+    }
+  } catch { } if (/^(track|faixa|audio|untitled)\s*\d*$/i.test(o.title)) o.title = ''; return o;
+}
 async function fromFile(f) {
   if (f.size > 400e6) return fail(Error('grande')); panel(true); $('ask-stop').hidden = true; busy('Abrindo o arquivo', f.name, .01);
-  const my = ++job; try { const x = await decode(await f.arrayBuffer()); if (my !== job) return; await analyse(x, 'file', URL.createObjectURL(f), f.name.replace(/\.\w+$/, '')); } catch (e) { fail(e); }
+  const my = ++job; try { const x = await decode(await f.arrayBuffer()); if (my !== job) return; if (!pick?.title) { const g = await tags(f); if (g.title) pick = { ...pick, title: g.title, artist: g.artist, link: pick?.link || '' }; } if (my !== job) return; await analyse(x, 'file', URL.createObjectURL(f), f.name.replace(/\.\w+$/, '')); } catch (e) { fail(e); }
 }
 $('ask-file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) fromFile(f); };
 dlg.ondragover = e => e.preventDefault(); dlg.ondrop = e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) fromFile(f); };
@@ -107,7 +118,7 @@ $('ask-mic').onclick = () => { $('ask-m').textContent = ''; listen(); };
 $('ask-sp').onclick = () => { const p = pick; $('ask-m').textContent = ''; listen(async () => { const r = await mcp.callTool('Spotify', 'start_playback', { play_uri: p.play }); if (r?.payload?.error) throw r; }); };
 
 // Letra: um modelo de voz ouve a música uma vez; depois, encaixar qualquer letra leva uma fração de segundo.
-const touch = matchMedia('(pointer:coarse)').matches, PARTS = 4, MB = 100; let nets = {}, pool = [], poolKind = '', ly = null; const ears = {}, wish = {}, heard = {}, hold = {}, late = {};
+const touch = matchMedia('(pointer:coarse)').matches, PARTS = 4, MB = 100; let nets = {}, pool = [], poolKind = '', ly = null; const ears = {}, wish = {}, heard = {}, late = {}, drafts = {};
 async function part(name, got) {
   let box = null, hit = null; try { box = await caches.open('cifrario-voz-2'); hit = await box.match(name); } catch { } if (hit) { const b = await hit.blob(); got(b.size); return b; }
   const r = await fetch(name); if (!r.ok) throw Error('modelo'); const q = r.body?.getReader(), ch = []; if (!q) { const b = await r.blob(); got(b.size); return b; }
@@ -121,7 +132,7 @@ function net(kind) {
   const p = nets[kind] = (async () => { const [tk, z, ...b] = await Promise.all([fetch(`model/${kind}.txt`).then(r => { if (!r.ok) throw Error('modelo'); return r.text(); }), part('model/ort.bin', got), ...Array.from({ length: PARTS }, (_, i) => part(`model/${kind}-${i}.bin`, got))]); return { tk: tk.trim().split('\n').map(l => l.slice(0, l.lastIndexOf(' '))), wasm: await unzip(z), net: await unzip(new Blob(b)) }; })();
   p.catch(() => { delete nets[kind]; }); return p;
 }
-const boot = m => new Promise((ok, no) => { const w = new Worker('lyrics.js?v=2'); w.onmessage = e => e.data.ready ? ok(w) : (w.terminate(), no(Error(e.data.err))); w.onerror = e => no(Error(e.message || 'worker')); w.postMessage({ init: 1, base: new URL('./', location.href).href, wasm: m.wasm, net: m.net }); });
+const boot = m => new Promise((ok, no) => { const w = new Worker('lyrics.js?v=3'); w.onmessage = e => e.data.ready ? ok(w) : (w.terminate(), no(Error(e.data.err))); w.onerror = e => no(Error(e.message || 'worker')); w.postMessage({ init: 1, base: new URL('./', location.href).href, wasm: m.wasm, net: m.net }); });
 function close_() { pool.forEach(w => w.terminate()); pool = []; poolKind = ''; }
 // Ouve a música toda, dividida entre os processos.
 async function listenTo(x, kind, lang, me, live) {
@@ -136,23 +147,30 @@ async function listenTo(x, kind, lang, me, live) {
 }
 const langFor = text => { const v = $('ly-g').value; return v !== 'auto' ? v : text ? Lyrics.lang(text) : 'pt'; };
 const fits = (E, text) => { const g = langFor(text); return E && E.kind === Lyrics.kind(g, !!text) && (E.kind === 'pt' || E.lang === g); };
+// O que foi ouvido (só probabilidades de sílabas, sem som) fica guardado: dá para trocar a letra outro dia sem o áudio.
+const SHELF = 'cifrario-ouvido-1', shelf = id => 'ouvido/' + encodeURIComponent(id);
+async function store(id, E) { try { const h = new TextEncoder().encode(JSON.stringify({ T: E.T, V: E.V, tk: E.tk, kind: E.kind, lang: E.lang })), q = Uint8Array.from(E.L, v => Math.min(255, Math.round(-v * 12))), n = new Uint32Array([h.length]); await (await caches.open(SHELF)).put(shelf(id), new Response(new Blob([n, h, q]))); } catch { } }
+async function recall(id) {
+  if (ears[id]) return ears[id]; try { const h = await (await caches.open(SHELF)).match(shelf(id)); if (!h) return null; const b = await h.arrayBuffer(), n = new Uint32Array(b.slice(0, 4))[0], m = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))), q = new Uint8Array(b, 4 + n); return ears[id] ||= { ...m, L: Float32Array.from(q, v => -v / 12) }; } catch { return null; }
+}
+const forget = id => { delete ears[id]; delete heard[id]; try { caches.open(SHELF).then(c => c.delete(shelf(id))).catch(() => { }); } catch { } };
 async function extract(id) {
   const x = pcm[id]; if (!x) return App.say('Anexe o áudio desta música primeiro'); if (ly) { if (ly.id === id) return; ly = null; close_(); }
   const text = wish[id]?.t, lang = langFor(text), me = ly = { id, txt: 'Preparando o reconhecedor de voz', p: 0 }, live = () => ly === me; bar();
-  try { const E = await listenTo(x, Lyrics.kind(lang, !!text), lang, me, live); ears[id] = E; const L = Lyrics.kind(lang, false) === E.kind ? Lyrics.read(E) : []; heard[id] = L; ly = null; bar(); document.dispatchEvent(new Event('heard')); land(id); if (touch) close_(); else setTimeout(() => { if (!ly) close_(); }, 60000); }
+  try { const E = await listenTo(x, Lyrics.kind(lang, !!text), lang, me, live); ears[id] = E; store(id, E); heard[id] = Lyrics.kind(lang, false) === E.kind ? Lyrics.read(E) : []; ly = null; bar(); land(id); document.dispatchEvent(new Event('heard')); if (touch) close_(); else setTimeout(() => { if (!ly) close_(); }, 60000); }
   catch (e) {
-    if (!live()) return; console.warn(e); ly = null; close_(); const w = wish[id]; if (w?.lrc) { delete wish[id]; apply(id, w.lrc); App.say('Letra sincronizada pelos tempos da LRCLIB'); return bar(); }
-    App.say(/memory|alloc|RangeError/i.test(String(e)) ? 'Faltou memória para ouvir a letra neste aparelho. Tente num computador.' : e.message === 'local' ? 'Esta versão local não traz o reconhecedor de voz. Busque ou cole a letra.' : e.message === 'modelo' ? 'Não foi possível baixar o reconhecedor de voz. Verifique a conexão e tente de novo.' : 'Não foi possível ouvir a letra. Tente de novo.'); bar();
+    if (!live()) return; console.warn(e); ly = null; close_(); const w = wish[id]; delete wish[id]; delete drafts[id]; bar(); if (w?.done) return;
+    App.say(/memory|alloc|RangeError/i.test(String(e)) ? 'Faltou memória para ouvir a música neste aparelho. Tente num computador.' : e.message === 'local' ? 'Esta versão local não traz o reconhecedor de voz.' : e.message === 'modelo' ? 'Não foi possível baixar o reconhecedor de voz. Verifique a conexão e tente de novo.' : 'Não foi possível ouvir a música. Tente de novo.');
   }
 }
-// Com a música ouvida: encaixa a letra aceita ou usa a que foi lida do som.
+// Com a música ouvida: encaixa a letra aceita, ou usa o rascunho se foi pedido.
 function land(id) {
   const w = wish[id], E = ears[id]; if (!E) return;
   if (w) {
-    if (!fits(E, w.t)) return extract(id); delete wish[id]; const r = Lyrics.align(E, w.t), weak = r.q < .45; if (!r.l.length) return App.say('Não encontrei palavras nesta letra'); apply(id, weak && w.lrc ? w.lrc : r.l);
-    return App.say(weak && !w.lrc ? 'Encaixei a letra, mas ela bate pouco com o áudio. Confira se é a versão certa.' : r.more ? `Letra sincronizada, com ${r.more} ${r.more > 1 ? 'versos repetidos' : 'verso repetido'} que o texto não trazia` : 'Letra e acordes sincronizados');
+    if (!fits(E, w.t)) { if (pcm[id]) return extract(id); } delete wish[id]; const r = Lyrics.align(E, w.t, w.prior); if (!r.l.length) return App.say('Não encontrei palavras nesta letra'); if (w.done && !r.human && r.q < .55) return; apply(id, r.l);
+    return App.say(!r.human && r.q < .45 ? 'Encaixei a letra, mas ela bate pouco com o áudio. Confira se é a versão certa.' : r.more ? `Letra sincronizada, com ${r.more} ${r.more > 1 ? 'versos repetidos' : 'verso repetido'} que o texto não trazia` : 'Letra e acordes sincronizados');
   }
-  if (hold[id]) return; const L = heard[id] || []; if (App.song().id === id && an()?.l?.length) return; L.length ? (apply(id, L), App.say('Letra lida do áudio. Confira e corrija as palavras trocadas.')) : App.say('Não consegui ler a letra nesta gravação. Busque ou cole a letra.');
+  if (!drafts[id]) return; delete drafts[id]; const L = heard[id] ||= Lyrics.read(E); L.length ? (apply(id, L), App.say('Este é só um rascunho do que foi ouvido. Corrija ou busque a letra.')) : App.say('Não consegui ler a letra nesta gravação. Busque ou cole a letra.');
 }
 function apply(id, l) {
   if (App.song().id !== id) { late[id] = l; return; } const a = an(), s = App.song(); if (!a || !l.length) return; const old = s.body, edited = old !== T.sheet(a, s.key).body, was = s.an;
@@ -161,30 +179,51 @@ function apply(id, l) {
 }
 function bar() {
   const s = App.song(), a = an(), mine = ly && ly.id === s.id, has = !!a?.l?.length; $('ly').hidden = !a || (has && !mine); $('ly-m').hidden = $('ly-x').hidden = !mine; $('ly-go').hidden = mine || !pcm[s.id]; $('ly-p').hidden = mine; $('ly-n').hidden = false; $('fx-y').hidden = !pcm[s.id] || !!ly;
-  if (mine) { $('ly-t').textContent = ly.txt; $('ly-b').style.width = Math.min(100, ly.p * 100) + '%'; } else $('ly-t').textContent = pcm[s.id] ? 'Esta cifra ainda está sem letra. Ler do áudio usa o reconhecedor de voz (100 MB na primeira vez) e costuma levar menos de um minuto.' : 'Esta cifra ainda está sem letra. Anexe o áudio para ler ou sincronizar a letra.';
+  if (mine) { $('ly-t').textContent = ly.txt; $('ly-b').style.width = Math.min(100, ly.p * 100) + '%'; } else $('ly-t').textContent = pcm[s.id] ? 'Esta cifra ainda está sem letra. Busque a letra pelo nome da música; ela é encaixada nos acordes pelo som.' : 'Esta cifra ainda está sem letra. Busque a letra e anexe o áudio para sincronizar.';
 }
-$('ly-go').onclick = $('fx-y').onclick = () => extract(App.song().id);
+const draft = async id => { drafts[id] = true; if (await recall(id)) return land(id); extract(id); };
+$('ly-go').onclick = $('fx-y').onclick = () => draft(App.song().id);
 $('ly-x').onclick = () => { ly = null; close_(); bar(); App.say('Leitura cancelada'); };
-const pst = $('paste'); $('ly-p').onclick = $('fx-p').onclick = () => { const a = an(); $('paste-t').value = a?.l ? a.l.map(l => l.map(w => w[2]).join(' ')).join('\n') : ''; pst.showModal(); };
+const pst = $('paste'); $('ly-p').onclick = $('fx-p').onclick = () => { const a = an(); $('paste-t').value = a?.l ? Lyrics.plain(a.l) : ''; pst.showModal(); };
 $('paste-x').onclick = () => pst.close();
 $('paste-ok').onclick = () => {
   const v = $('paste-t').value.trim(), a = an(), s = App.song(); if (!v) return pst.close();
-  pst.close(); want(s.id, v);
+  pst.close(); a.l?.length ? change(s.id, LrcText.clean(v)) : want(s.id, v);
 };
+// Correção: o que não mudou fica exatamente onde estava. Só uma letra bem diferente é encaixada de novo no som.
+async function change(id, t) {
+  const a = an(); if (Lyrics.plain(a.l) === t) return; if (Lyrics.kept(t, a.l) < .6 && (pcm[id] || await recall(id))) return want(id, t);
+  apply(id, Lyrics.fit(t, a.l, a.t[a.t.length - 1])); App.say('Letra corrigida. Os acordes acompanharam.');
+}
+// Mudou a letra direto no texto da cifra: a letra guardada acompanha. Se os acordes são os mesmos, eles voltam às sílabas certas.
+const names = body => T.parse(body).flatMap(b => b.k === 'line' ? b.p.map(p => p.c) : b.k === 'grid' ? b.t : []).filter(c => c && T.chord(c));
+function typed() {
+  const s = App.song(), a = an(); if (!a?.l?.length) return; const t = T.parse(s.body).map(b => b.k === 'line' ? b.p.map(p => p.t).join('').replace(/\s+/g, ' ').trim() : b.k === 'sec' ? '[' + b.t + ']' : '').join('\n'), words = x => Lyrics.parse(x).lines.map(l => l.join(' ')).join('\n'); if (!words(t) || words(t) === words(Lyrics.plain(a.l))) return;
+  const own = names(s.body).join() !== names(T.sheet(a, s.key).body).join(), l = Lyrics.fit(t, a.l, a.t[a.t.length - 1]), b = { ...a, l }; App.save({ an: pack(b), ...(own ? {} : { body: T.sheet(b, s.key).body }) }); $('f-body').value = App.song().body; App.draw();
+}
+$('f-body').addEventListener('change', typed);
 
-// Pedido de letra: na hora se a música já foi ouvida; se não, assim que terminar.
-function want(id, t, lrc) {
-  t = LrcText.clean(t); if (!t) return; hold[id] = false; wish[id] = { t, lrc }; const s = App.song(), a = an();
-  if (fits(ears[id], t)) return land(id); if (pcm[id]) { App.say(ly?.id === id ? 'A letra entra assim que eu terminar de ouvir a música' : 'Ouvindo a música para encaixar a letra'); return extract(id); }
-  delete wish[id]; if (lrc) { apply(id, lrc); return App.say('Letra sincronizada pelos tempos da LRCLIB'); }
-  if (a?.l?.length) { apply(id, Lyrics.fit(t, a.l, a.t[a.t.length - 1])); return App.say('Letra corrigida. Anexe o áudio para sincronizar com precisão.'); } App.say('Anexe o áudio desta música para sincronizar a letra');
+// Pedido de letra: na hora se a música já foi ouvida; se não, assim que terminar. near: os tempos da base valem para esta gravação.
+async function want(id, t, prior, near) {
+  t = LrcText.clean(t); if (!t) return; const a = an(), end = a.t[a.t.length - 1], P = Lyrics.parse(t); if (prior?.length !== P.lines.length) prior = null; const w = wish[id] = { t, prior };
+  if (fits(await recall(id), t)) return land(id);
+  if (prior && (near || !pcm[id])) { w.done = near; const l = P.lines.map((W, i) => { const x = Lyrics.spread(W, prior[i], prior[i + 1] ?? end); if (P.mark[i]) x[0].push(P.mark[i]); return x; }).filter(x => x[0][0] < end); if (l.length) apply(id, l); }
+  if (pcm[id]) { App.say(w.done ? 'Letra no lugar. Ajustando pelo som.' : ly?.id === id ? 'A letra entra assim que eu terminar de ouvir a música' : 'Ouvindo a música para encaixar a letra'); return extract(id); }
+  delete wish[id]; if (prior) return App.say('Letra colocada pelos tempos da base. Anexe o áudio para conferir.');
+  if (a.l?.length) { apply(id, Lyrics.fit(t, a.l, end)); return App.say('Letra trocada. Anexe o áudio para sincronizar com precisão.'); } App.say('Anexe o áudio desta música para sincronizar a letra');
 }
 
 // Player: destaca o acorde do momento
 const au = new Audio(); au.preload = 'auto'; let times = [], curN = -1;
 function sync() {
   const a = an(); times = []; if (!a) return; const tm = T.sheet(a, App.song().key).times, n = App.blocks().flatMap(b => b.k === 'line' ? b.p.map(p => p.c) : b.k === 'grid' ? b.t : []).filter(c => c && T.chord(c)).length;
-  if (n === tm.length) times = tm; curN = -1; mark(false);
+  times = n === tm.length ? tm : follow(names(App.song().body), names(T.sheet(a, App.song().key).body), tm); curN = -1; mark(false);
+}
+// Acordes acrescentados ou tirados à mão: os que continuam iguais guardam o instante; os novos ficam entre os vizinhos.
+function follow(A, B, tm) {
+  const N = A.length, M = B.length; if (!N || !M || N * M > 4e6) return []; const D = Array.from({ length: N + 1 }, () => new Uint16Array(M + 1)); for (let i = N - 1; i >= 0; i--) for (let j = M - 1; j >= 0; j--) D[i][j] = A[i] === B[j] ? D[i + 1][j + 1] + 1 : Math.max(D[i + 1][j], D[i][j + 1]);
+  const o = Array(N).fill(null); for (let i = 0, j = 0; i < N && j < M;) A[i] === B[j] ? o[i++] = tm[j++] : D[i + 1][j] >= D[i][j + 1] ? i++ : j++; if (D[0][0] < N / 2) return [];
+  for (let i = 0; i < N; i++) if (o[i] === null) { let k = i; while (k < N && o[k] === null) k++; const a = i ? o[i - 1] : 0, z = k < N ? o[k] : a + (k - i + 1); for (let q = i; q < k; q++) o[q] = a + (z - a) * (q - i + 1) / (k - i + 1); } return o;
 }
 function mark(scroll = true) {
   if (!times.length || !au.src) return; let i = -1; while (i + 1 < times.length && times[i + 1] <= au.currentTime + .05) i++;
@@ -207,7 +246,7 @@ $('pl-pos').oninput = e => { au.currentTime = +e.target.value; }; $('pl-rate').o
 $('pl-file').onchange = e => {
   const f = e.target.files[0], s = App.song(); e.target.value = ''; if (!f) return;
   if (s.src === 'mic') { pick = { title: s.title, artist: s.artist, link: s.link, bpm: +s.tempo || 0 }; show(); return fromFile(f); } // outro ponto de partida: analisa o arquivo
-  media[s.id] = URL.createObjectURL(f); delete ears[s.id]; delete heard[s.id]; if (ly?.id === s.id) { ly = null; close_(); } player(); f.arrayBuffer().then(decode).then(x => { pcm[s.id] = x; player(); }).catch(() => {});
+  media[s.id] = URL.createObjectURL(f); forget(s.id); if (ly?.id === s.id) { ly = null; close_(); } player(); f.arrayBuffer().then(decode).then(x => { pcm[s.id] = x; player(); }).catch(() => {});
 };
 
 // Correções da análise
@@ -227,7 +266,7 @@ $('fx-re').onclick = async () => {
 };
 window.Listen = {
   an, busy: id => ly?.id === id, dur: id => pcm[id] ? pcm[id].length / SR : (an()?.t || []).at(-1) || 0, heard: id => heard[id] || (App.song().id === id ? an()?.l : null),
-  want,
+  want, draft, ready: id => !!ears[id], score: (id, t) => fits(ears[id], t) ? Lyrics.score(ears[id], t) : null,
   seek: n => { if (au.paused || !times.length) return false; au.currentTime = times[n] + .01; return true; },
   state: () => dlg.open && $('ask-w').hidden ? { q: $('ask-q').value, pick: pick && { ...pick, play: '' } } : null,
   restore: d => { $('ask-q').value = d.q || ''; choose(d.pick || null); show(); }

@@ -4,9 +4,11 @@
 - Quando uma cifra é solicitada, buscar a música no Spotify, no YouTube ou em arquivo local (áudio ou vídeo).
 - Analisar o áudio e oferecer a cifra em três visualizações: básico, intermediário e avançado.
 - Spotify e YouTube não entregam o som à página: o Spotify identifica a faixa e o áudio vem do microfone ou de um arquivo. Nunca apresentar cifra como analisada sem ter analisado som.
-- Cifra sem letra não serve: a letra é extraída do áudio e sincronizada com os acordes, e pode ser corrigida ou colada.
+- Cifra sem letra não serve: a base é a letra oficial (LRCLIB), conferida e encaixada pelo áudio, com os tempos por verso da base quando concordam com o som. A leitura do áudio erra muito: é só rascunho, a pedido.
+- Corrigir a letra (no diálogo ou direto no texto) muda só o que foi alterado; o resto e os acordes ficam onde estavam (`change`, `typed`, `Lyrics.fit`).
+- Nunca sugerir letra de título diferente do pedido, nem dizer que confere sem conferir com o áudio (`Listen.score`).
 - A letra é buscada na internet (LRCLIB) e só entra com o aceite da pessoa. No claude.ai a rede é bloqueada: `sample` com pesquisa traz links, nunca o texto, e a pessoa cola.
-- O áudio não é enviado nem gravado; só a cifra é salva.
+- O áudio não é enviado nem gravado; ficam a cifra e, no próprio navegador, as probabilidades de sílabas (`recall`), para trocar a letra depois sem o áudio.
 - Nunca mostrar E#, B#, Fb ou Cb: saem como F, C, E e B (`tidy`, `move`, `respell`), em qualquer tom.
 - A escuta começa junto com a análise dos acordes; com a música já ouvida, colar ou trocar a letra é imediato.
 - Letra que bate pouco com o som (`q` < 0,45) leva aviso; nunca dizer que sincronizou bem sem conferir.

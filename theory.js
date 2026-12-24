@@ -102,7 +102,9 @@ const Theory = (() => {
     const put = g => { blank(); for (let i = 0; i < g.length; i += 4) { const row = grid({ t, c, m, p: 0 }, key, g.slice(i, i + 4).map(q => q.b)); if (row.body) { out.push(row.body); times.push(...row.times); } } blank(); };
     const L = l.filter(x => x.length).map(x => ({ w: x, a: x[0][0], z: x[x.length - 1][1] })); let zone = 0, fresh = true;
     L.forEach((v, i) => {
+      const mk = v.w[0][3];
       if (!i) { const g = inside(0, v.a - .3); if (g.length) { put(g); zone = g[g.length - 1].z; } }
+      if (mk) { blank(); if (mk !== '-') out.push('[' + mk + ']'); }
       const nx = L[i + 1], g = nx ? inside(v.z, nx.a - .3) : inside(v.z, 1e9), big = nx ? g.length > 1 : g.length > 0, end = big ? g[0].a - .02 : nx ? Math.max(zone, Math.min((v.z + nx.a) / 2, nx.a - .4)) : 1e9;
       const ch = CH.filter(q => q.n && q.tm >= zone - .02 && q.tm < end).map(q => ({ ...q })); if (fresh && !(ch[0] && ch[0].tm < Math.max(zone, v.a - 1) + .3)) { const n = at(Math.max(zone, 0) + .02); if (n && (!ch[0] || ch[0].tm > v.a + .2)) ch.unshift({ tm: zone, n }); }
       const W = v.w.map(w => w[2]), ins = W.map(() => []), lead = [], tail = [];

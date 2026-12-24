@@ -57,16 +57,33 @@ const Lyrics = (() => {
     return { out, gain };
   }
   const voiced = (E, a, b) => { let n = 0; for (let t = a; t < b; t++) { let m = E.V - 1; for (let v = 0; v < E.V - 1; v++) if (E.L[t * E.V + v] > E.L[t * E.V + m]) m = v; if (m < E.V - 1) n++; } return n; };
-  // Encaixa a letra no som. q: parte das sílabas que o som confirma; more: versos repetidos que o texto não trazia.
-  function align(E, text) {
-    const lines = text.replace(/\r/g, '').split('\n').map(l => l.replace(/[\[\]{}]/g, '').trim()).filter(Boolean).map(l => l.split(/\s+/)), g = graph(lines, dict(E.tk)); if (!g.ws.length) return { l: [], q: 0, more: 0 };
+  // Letra em versos. Linha vazia ou rótulo ([Refrão]) marca o começo de uma estrofe: vai no 4º campo da primeira palavra.
+  const LABEL = /^[\[(]?\s*(pr[eé][- ]?refr[aã]o|refr[aã]o|coro|estrofe|verso|ponte|intro(?:du[cç][aã]o)?|solo|final|parte|chorus|verse|bridge|outro|estribillo)(\s*[\dA-D]+)?\s*[\])]?\s*:?$/i;
+  function parse(text) {
+    const lines = [], mark = []; let m = ''; for (const q of text.replace(/\r/g, '').split('\n')) { const l = q.trim(), t = LABEL.exec(l); if (t && (/^[\[(]|:$/.test(l) || t[2] || /^(refr|estrofe|pr|chorus)/i.test(t[1]))) { m = (t[1][0].toUpperCase() + t[1].slice(1).toLowerCase() + (t[2] || '')).trim(); continue; } const w = l.replace(/[\[\]{}]/g, ' ').trim(); if (!/[\p{L}\p{N}]/u.test(w)) { m ||= '-'; continue; } lines.push(w.split(/\s+/)); mark.push(lines.length > 1 || m !== '-' ? m : ''); m = ''; }
+    return { lines, mark };
+  }
+  const plain = l => l.map((x, i) => (x[0][3] ? (i ? '\n' : '') + (x[0][3] === '-' ? '' : '[' + x[0][3] + ']\n') : '') + x.map(w => w[2]).join(' ')).join('\n');
+  const flag = (x, m) => { if (m && x.length) x[0] = [x[0][0], x[0][1], x[0][2], m]; return x; };
+  const syll = w => Math.max(1, (w.normalize('NFD').match(/[aeiouy]+/gi) || []).length);
+  const spread = (W, a, z) => { const tot = W.reduce((s, w) => s + syll(w), 0), d = Math.max(.2, Math.min(z - a, tot * .34 + .3)); let c = 0; return W.map(w => { const p = a + d * c / tot; c += syll(w); return [Math.round(p * 100) / 100, Math.round((a + d * c / tot) * 100) / 100, w]; }); };
+  // Quanto a letra bate com o som, sem encaixar de vez.
+  function score(E, text) { const { lines } = parse(text), g = graph(lines, dict(E.tk)); if (!g.ws.length) return 0; const l = core(E, g).out; return l.reduce((s, x) => s + x.q, 0) / Math.max(1, l.reduce((s, x) => s + x.n, 0)); }
+  // Encaixa a letra no som. prior: início de cada verso segundo a base de letras. q: parte das sílabas que o som confirma; more: versos repetidos que o texto não trazia.
+  function align(E, text, prior) {
+    const { lines, mark } = parse(text), g = graph(lines, dict(E.tk)); if (!g.ws.length) return { l: [], q: 0, more: 0 };
     let l = core(E, g).out, more = 0; const q = l.reduce((s, x) => s + x.q, 0) / Math.max(1, l.reduce((s, x) => s + x.n, 0));
-    for (let k = 0; k < 2; k++) { // trechos cantados que sobraram
+    // Tempos marcados por pessoas: se boa parte dos versos concorda (a menos de um atraso fixo), eles corrigem os que o som não confirmou.
+    let human = false; if (prior && prior.length === lines.length) {
+      const at = lines.map((_, i) => l.find(x => x.i === i)?.w[0][0]), d = at.map((a, i) => a === undefined ? null : a - prior[i]).filter(v => v !== null).sort((a, b) => a - b); let off = 0, n = 0; for (const v of d) { const c = d.filter(z => Math.abs(z - v) < .7).length; if (c > n) { n = c; off = v; } } const near = d.filter(z => Math.abs(z - off) < .7); off = near[near.length >> 1] || 0;
+      if (n >= 3 && n >= lines.length * .4) { human = true; const T1 = E.T / FR; l = lines.flatMap((W, i) => { const p = prior[i] + off, x = l.find(x => x.i === i), nx = i + 1 < lines.length ? prior[i + 1] + off : T1; if (p > T1 - .3 || p < -1) return []; if (x && Math.abs(x.w[0][0] - p) < 1) return [x]; return [{ i, q: 0, n: 0, w: spread(W, Math.max(0, p), nx).map((w, k) => [w[0], w[1], k]) }]; }); }
+    }
+    for (let k = 0; k < 2 && !human; k++) { // trechos cantados que sobraram
       const add = []; for (let i = 0; i <= l.length; i++) { const a = i ? Math.ceil(l[i - 1].w.at(-1)[1] * FR) + 1 : 0, b = i < l.length ? Math.floor(l[i].w[0][0] * FR) - 1 : E.T; if (b - a < 30 || voiced(E, a, b) < 8) continue; const r = core({ L: E.L.subarray(a * E.V, b * E.V), T: b - a, V: E.V }, g, true); if (r.gain > 15) for (const u of r.out) if (u.q >= u.n * .4) add.push({ ...u, w: u.w.map(w => [w[0] + a / FR, w[1] + a / FR, w[2]]) }); }
       if (!add.length) break; more += add.length; l = [...l, ...add].sort((a, b) => a.w[0][0] - b.w[0][0]);
     }
     const r2 = v => Math.round(v * 100) / 100;
-    return { q, more, l: l.map((x, i) => { const nx = l[i + 1]?.w[0][0] ?? 1e9, W = lines[x.i], h = new Map(x.w.map(w => [w[2], w])), o = []; W.forEach((w, k) => { const t = h.get(k), a = t ? t[0] : o.length ? o[o.length - 1][1] : x.w[0][0]; o.push([a, t ? t[1] : a, w]); }); return o.map((w, k) => { const z = o[k + 1]?.[0] ?? Math.min(nx, w[1] + .35); return [r2(w[0]), r2(Math.max(w[0] + .05, z - w[1] < 1 ? z : w[1] + .3)), w[2]]; }); }) };
+    return { q, more, human, l: l.map((x, i) => { const nx = l[i + 1]?.w[0][0] ?? 1e9, W = lines[x.i], h = new Map(x.w.map(w => [w[2], w])), o = []; W.forEach((w, k) => { const t = h.get(k), a = t ? t[0] : o.length ? o[o.length - 1][1] : x.w[0][0]; o.push([a, t ? t[1] : a, w]); }); return o.map((w, k) => { const z = o[k + 1]?.[0] ?? Math.min(nx, w[1] + .35); return [r2(w[0]), r2(Math.max(w[0] + .05, z - w[1] < 1 ? z : w[1] + .3)), w[2]]; }); }).map((x, i) => flag(x, mark[l[i].i])) };
   }
   // Lê a letra do som, sem texto de apoio.
   function read(E) {
@@ -79,7 +96,7 @@ const Lyrics = (() => {
   const nrm = s => s.normalize('NFD').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
   function sim(a, b) { if (a === b) return 1; const m = a.length, n = b.length; if (!m || !n) return 0; let p = Array.from({ length: n + 1 }, (_, i) => i); for (let i = 1; i <= m; i++) { const q = [i]; for (let j = 1; j <= n; j++) q[j] = Math.min(p[j] + 1, q[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = q; } return 1 - p[n] / Math.max(m, n); }
   function fit(text, heard, end) {
-    const lines = text.replace(/\r/g, '').split('\n').map(l => l.replace(/[\[\]{}]/g, '').trim()).map(l => l ? l.split(/\s+/) : null), U = []; lines.forEach((l, i) => l?.forEach((w, k) => U.push({ w, i, n: nrm(w), s: !k }))); const H = heard.flatMap(l => l.map((w, k) => ({ a: w[0], b: w[1], n: nrm(w[2]), s: !k }))); if (!U.length) return heard;
+    const { lines, mark } = parse(text), U = []; lines.forEach((l, i) => l?.forEach((w, k) => U.push({ w, i, n: nrm(w), s: !k }))); const H = heard.flatMap(l => l.map((w, k) => ({ a: w[0], b: w[1], n: nrm(w[2]), s: !k }))); if (!U.length) return heard;
     const N = U.length, M = H.length, D = Array.from({ length: N + 1 }, () => new Float32Array(M + 1)), B = Array.from({ length: N + 1 }, () => new Uint8Array(M + 1));
     for (let i = 0; i <= N; i++) for (let j = 0; j <= M; j++) { if (!i && !j) continue; const up = i ? D[i - 1][j] - .32 : -1e9, lf = j ? D[i][j - 1] - .32 : -1e9; let dg = -1e9; if (i && j) { const s = sim(U[i - 1].n, H[j - 1].n); dg = D[i - 1][j - 1] + (s > .99 ? .6 + Math.min(1, U[i - 1].n.length / 5) : s * 1.6 - .8) + (U[i - 1].s && H[j - 1].s ? .7 : 0); } const m = Math.max(up, lf, dg); D[i][j] = m; B[i][j] = m === dg ? 0 : m === up ? 1 : 2; }
     let i = N, j = M; while (i || j) { const k = B[i][j]; if (k === 0) { U[--i].h = H[--j]; } else if (k === 1) i--; else j--; }
@@ -95,10 +112,12 @@ const Lyrics = (() => {
         if (hi <= lo) hi = lo + .05 * m; let c = 0; for (const u of run) { u.a = lo + (hi - lo) * c / tot; c += sy(u); u.b = lo + (hi - lo) * c / tot; }
       }
     }
-    const out = []; let k = 0; lines.forEach(l => { if (!l) return; out.push(l.map(w => { const u = U[k++]; return [Math.round(u.a * 100) / 100, Math.round(u.b * 100) / 100, w]; })); });
+    const out = []; let k = 0; lines.forEach((l, i) => { out.push(flag(l.map(w => { const u = U[k++]; return [Math.round(u.a * 100) / 100, Math.round(u.b * 100) / 100, w]; }), mark[i])); });
     return out;
   }
-  return { SR, WIN, STEP, count, hear, join, kind, span, lang, align, read, fit, sim, nrm };
+  // Parte das palavras novas que já estava, na ordem, na letra anterior.
+  function kept(text, old) { const A = parse(text).lines.flat().map(nrm), B = old.flat().map(w => nrm(w[2])); let p = new Uint16Array(B.length + 1); for (const a of A) { const q = new Uint16Array(B.length + 1); for (let j = 1; j <= B.length; j++) q[j] = a === B[j - 1] ? p[j - 1] + 1 : Math.max(p[j], q[j - 1]); p = q; } return p[B.length] / Math.max(1, A.length, B.length); }
+  return { parse, plain, score, kept, spread, SR, WIN, STEP, count, hear, join, kind, span, lang, align, read, fit, sim, nrm };
 })();
 if (typeof module !== 'undefined') module.exports = Lyrics;
 else if (typeof window === 'undefined') {

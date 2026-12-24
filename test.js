@@ -30,6 +30,15 @@ const L=require('./lyrics.js'),tk=['▁','a','b','c','d','e','o'],V=8,say=[[2,'a
 const r=L.align(E,'Aba\ncede\nboca');eq(r.l.map(l=>l[0][2]),['Aba','cede','Aba','boca']);r.l.forEach((l,i)=>a(Math.abs(l[0][0]-say[i][0])<.1,l[0]));eq(r.more,1);a(r.q>.9);a(L.align(E,'dodo eco').q<.45);eq(L.lang('não sei o que você quer de mim'),'pt');eq(L.lang('I want to be with you'),'en');}
 console.log('OK5');
 {global.Lyrics=require('./lyrics.js');const F=require('./find.js');const l=F.lines('[ti:x]\n[00:01.00]Todo vento\n[00:03.50]\n[00:05.00][00:09.00]tem caminho',12);eq(l.map(x=>x[0][0]),[1,5,9]);a(l[0].at(-1)[1]<=3.5);
-eq(F.clean('[Refrão]\nTodo canto (2x)\nEstrofe 1:\nquer voltar\n[00:01.2]mar'),'Todo canto\nquer voltar\nmar');
-const r=F.rank([{trackName:'Outra',artistName:'Z',duration:90,plainLyrics:'palavras muito diferentes daqui para testar'},{trackName:'Maré Mansa',artistName:'Fulano',duration:61,plainLyrics:'todo vento tem caminho todo canto',syncedLyrics:'[00:01.00]todo'},{instrumental:true}],{title:'mare mansa',artist:'fulano'},60);eq(r.length,2);eq(r[0].title,'Maré Mansa');}
+eq(F.clean('[Refrão]\nTodo canto (2x)\nEstrofe 1:\nquer voltar\n[00:01.2]mar'),'[Refrão]\nTodo canto\nEstrofe 1:\nquer voltar\nmar');
+const r=F.rank([{trackName:'Outra',artistName:'Z',duration:90,plainLyrics:'palavras muito diferentes daqui para testar'},{trackName:'Maré Mansa',artistName:'Fulano',duration:61,plainLyrics:'todo vento tem caminho todo canto',syncedLyrics:'[00:01.00]todo'},{instrumental:true}],{title:'mare mansa',artist:'fulano'},60);eq(r.length,1);eq(r[0].title,'Maré Mansa');}
 console.log('OK4');
+
+{const L=require('./lyrics.js'),T=require('./theory.js');global.Lyrics=L;const F=require('./find.js');
+// estrofes e rótulos sobrevivem; corrigir uma palavra não mexe nas outras
+const old=L.fit('[Refrão]\nTodo vento tem caminho\nquer voltar\n\noutra estrofe aqui',[[[1,1.4,'Todo'],[1.5,2,'vento'],[2.1,2.5,'tem'],[2.6,3.4,'camin']],[[5,5.4,'quer'],[5.5,6.2,'votar']],[[9,9.4,'outra'],[9.5,10,'estrofe'],[10.1,10.6,'aqui']]],12);
+eq(L.plain(old),'[Refrão]\nTodo vento tem caminho\nquer voltar\n\noutra estrofe aqui');const nw=L.fit(L.plain(old).replace('vento','barco lento'),old,12);eq(nw[1],old[1]);eq(nw[2],old[2]);eq(nw[0].at(-1).slice(0,3),old[0].at(-1).slice(0,3));a(nw[0][1][0]>=1.4&&nw[0][2][1]<=2.6,JSON.stringify(nw[0]));a(L.kept(L.plain(nw),old)>.6);
+const sh=T.sheet({t:Array.from({length:25},(_,i)=>i/2),c:[[0,'C'],[10,'G']],m:4,p:0,l:old},'C').body;a(/\[Refrão\]\n/.test(sh),sh);a(/voltar[^\n]*\n\n/.test(sh),sh);
+const P=F.pair('um dois tres\nquatro cinco\n\nseis sete','[00:01.00]um dois tres\n[00:04.00]quatro cinco\n[00:08.00]seis sete',12);eq(P.prior,[1,4,8]);a(/\n\n/.test(P.text));
+eq(F.rank([{trackName:'Nada a Ver',artistName:'K',plainLyrics:'x'.repeat(40)}],{title:'v mare',artist:''},43).length,0);}
+console.log('OK6');
