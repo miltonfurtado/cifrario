@@ -20,3 +20,4 @@
 - Fora do claude.ai não há Spotify: a LRCLIB identifica a música e traz a letra.
 - Caminhos sempre relativos (o site fica em `/cifrario/`). Arquivos de até 100 MB cada (limite do GitHub).
 - `model/pt-*` português (também encaixa es/it); `model/mu-*` lê en, es, fr, it. Medido em 14 gravações reais (JamendoLyrics): ver README.
+- Ao mudar JS ou CSS, subir o `?v=` em `index.html` e nos Workers de `listen.js`: o Pages guarda cópia por 10 minutos.

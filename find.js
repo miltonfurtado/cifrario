@@ -58,7 +58,7 @@ else {
     list = LrcText.rank(rs, q, Listen.dur(sid), Listen.heard(sid));
     if (list.length) { $('find-m').textContent = 'Encontrei esta letra. Confira se é a versão certa.'; card(); return true; }
     $('find-w').hidden = false; $('find-m').textContent = blocked ? (window.claude ? 'O claude.ai não deixa esta página ler outros sites. Procurando páginas com a letra' : 'A base de letras não respondeu. Tente de novo ou cole a letra.') : 'Não encontrei esta música na base de letras. Procurando em outras páginas';
-    const L = await pages(q); if (my !== run) return false; links(q, L); $('find-m').textContent = (L.length ? 'Encontrei estas páginas. ' : blocked && !window.claude ? 'A base de letras não respondeu. ' : '') + 'Abra uma delas, copie a letra e cole abaixo. Eu confiro com o áudio e junto aos acordes.'; return false;
+    const L = await pages(q); if (my !== run) return false; links(q, L); $('find-m').textContent = (L.length ? 'Encontrei estas páginas. ' : blocked && !window.claude ? 'A base de letras não respondeu. ' : '') + 'Abra uma das páginas abaixo, copie a letra e cole abaixo. Eu confiro com o áudio e junto aos acordes.'; return false;
   }
   async function pages(q) {
     try {
