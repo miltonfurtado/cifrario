@@ -47,7 +47,7 @@ function run(x, opt) {
       const go = () => setTimeout(() => { try { ok(Analysis.analyze(x, opt)); } catch (e) { no(e); } }, 60);
       if (typeof Analysis !== 'undefined') return go(); const s = document.createElement('script'); s.src = 'analysis.js'; s.onload = go; s.onerror = () => no(Error('motor')); document.head.append(s);
     };
-    try { w = new Worker('analysis.js?v=3'); } catch { return local(); }
+    try { w = new Worker('analysis.js?v=4'); } catch { return local(); }
     let begun = false;
     w.onmessage = e => { begun = true; const d = e.data; if ('p' in d) return prog(d.p); w.terminate(); d.ok ? ok(d.ok) : no(Error(d.err)); };
     w.onerror = e => { e.preventDefault?.(); w.terminate(); begun ? no(Error('motor')) : local(); };
@@ -132,7 +132,7 @@ function net(kind) {
   const p = nets[kind] = (async () => { const [tk, z, ...b] = await Promise.all([fetch(`model/${kind}.txt`).then(r => { if (!r.ok) throw Error('modelo'); return r.text(); }), part('model/ort.bin', got), ...Array.from({ length: PARTS }, (_, i) => part(`model/${kind}-${i}.bin`, got))]); return { tk: tk.trim().split('\n').map(l => l.slice(0, l.lastIndexOf(' '))), wasm: await unzip(z), net: await unzip(new Blob(b)) }; })();
   p.catch(() => { delete nets[kind]; }); return p;
 }
-const boot = m => new Promise((ok, no) => { const w = new Worker('lyrics.js?v=3'); w.onmessage = e => e.data.ready ? ok(w) : (w.terminate(), no(Error(e.data.err))); w.onerror = e => no(Error(e.message || 'worker')); w.postMessage({ init: 1, base: new URL('./', location.href).href, wasm: m.wasm, net: m.net }); });
+const boot = m => new Promise((ok, no) => { const w = new Worker('lyrics.js?v=4'); w.onmessage = e => e.data.ready ? ok(w) : (w.terminate(), no(Error(e.data.err))); w.onerror = e => no(Error(e.message || 'worker')); w.postMessage({ init: 1, base: new URL('./', location.href).href, wasm: m.wasm, net: m.net }); });
 function close_() { pool.forEach(w => w.terminate()); pool = []; poolKind = ''; }
 // Ouve a música toda, dividida entre os processos.
 async function listenTo(x, kind, lang, me, live) {
