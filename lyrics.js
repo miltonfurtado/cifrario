@@ -1,106 +1,81 @@
-// Transcrição do canto (Whisper small, int8) com tempo por palavra. Roda em Worker, tudo no aparelho.
+// Voz e letra: um modelo CTC dá, a cada 80 ms, a probabilidade de cada sílaba. Com isso o app lê a letra
+// (read) ou encaixa no som uma letra já conhecida (align). Roda em Workers, tudo no aparelho.
 const Lyrics = (() => {
-  const SR = 16000, WIN = 30, STEP = 26, T0 = 50364, EOT = 50257, NOSP = 50362, LANG = { pt: 50267, en: 50259, es: 50262, fr: 50265, it: 50274 }, CTX = 176;
-  const HOP = 160, NF = 400, BINS = 201;
-  let filt, cs, sn, win, bytes;
-  function setup() {
-    const hz = m => m < 15 ? m * 200 / 3 : 1000 * Math.exp((m - 15) * Math.log(6.4) / 27), top = 15 + Math.log(8) * 27 / Math.log(6.4), f = Array.from({ length: 82 }, (_, i) => hz(i * top / 81));
-    filt = Array.from({ length: 80 }, (_, i) => { const w = []; for (let k = 0; k < BINS; k++) { const q = k * SR / NF, v = Math.max(0, Math.min((q - f[i]) / (f[i + 1] - f[i]), (f[i + 2] - q) / (f[i + 2] - f[i + 1]))) * 2 / (f[i + 2] - f[i]); if (v > 0) w.push([k, v]); } return w; });
-    cs = Float32Array.from({ length: NF }, (_, i) => Math.cos(2 * Math.PI * i / NF)); sn = Float32Array.from({ length: NF }, (_, i) => Math.sin(2 * Math.PI * i / NF)); win = Float32Array.from(cs, c => .5 - .5 * c);
+  const SR = 16000, N = 512, HOP = 160, BINS = 257, WIN = 24, STEP = 20, FR = 12.5; let filt, win, cs, sn, rev;
+  // Espectrograma mel no formato do NeMo, normalizado por faixa.
+  function setup(){const hz=m=>m<15?m*200/3:1000*Math.exp((m-15)*Math.log(6.4)/27),top=15+Math.log(8)*27/Math.log(6.4),f=Array.from({length:82},(_,i)=>hz(i*top/81));
+  filt=Array.from({length:80},(_,i)=>{const w=[];for(let k=0;k<BINS;k++){const q=k*SR/N,v=Math.max(0,Math.min((q-f[i])/(f[i+1]-f[i]),(f[i+2]-q)/(f[i+2]-f[i+1])))*2/(f[i+2]-f[i]);if(v>0)w.push([k,v])}return w});
+  win=new Float32Array(N);for(let i=0;i<400;i++)win[56+i]=.5-.5*Math.cos(2*Math.PI*i/399);cs=Float32Array.from({length:N/2},(_,i)=>Math.cos(2*Math.PI*i/N));sn=Float32Array.from({length:N/2},(_,i)=>-Math.sin(2*Math.PI*i/N));rev=Uint16Array.from({length:N},(_,i)=>{let r=0;for(let b=0;b<9;b++)r|=(i>>b&1)<<(8-b);return r})}
+  function mel(x){if(!filt)setup();const F=Math.floor(x.length/HOP)+1,out=new Float32Array(80*F),re=new Float32Array(N),im=new Float32Array(N),g=i=>i<0||i>=x.length?0:x[i]-(i?.97*x[i-1]:0);
+  for(let f=0;f<F;f++){const o=f*HOP-N/2;for(let i=0;i<N;i++){re[rev[i]]=win[i]?g(o+i)*win[i]:0;im[i]=0}
+  for(let s=2;s<=N;s*=2){const h=s/2,q=N/s;for(let i=0;i<N;i+=s)for(let j=0;j<h;j++){const c=cs[j*q],d=sn[j*q],a=i+j,b=a+h,tr=re[b]*c-im[b]*d,ti=re[b]*d+im[b]*c;re[b]=re[a]-tr;im[b]=im[a]-ti;re[a]+=tr;im[a]+=ti}}
+  for(let m=0;m<80;m++){let s=0;for(const[k,w]of filt[m])s+=(re[k]*re[k]+im[k]*im[k])*w;out[m*F+f]=Math.log(s+5.96e-8)}}
+  for(let m=0;m<80;m++){let a=0,d=0;for(let f=0;f<F;f++)a+=out[m*F+f]/F;for(let f=0;f<F;f++)d+=(out[m*F+f]-a)**2;d=Math.sqrt(d/(F-1))+1e-5;for(let f=0;f<F;f++)out[m*F+f]=(out[m*F+f]-a)/d}return{d:out,F}}
+  const count = len => Math.max(1, Math.ceil((len / SR - (WIN - STEP)) / STEP));
+  // Um trecho: devolve só as colunas do idioma [a, b) e o silêncio (última).
+  async function hear(ort, S, x, a, b) {
+    const { d, F } = mel(x), r = await S.run({ audio_signal: new ort.Tensor('float32', d, [1, 80, F]), length: new ort.Tensor('int64', BigInt64Array.of(BigInt(F)), [1]) }), [, K, V] = r.logprobs.dims, L = r.logprobs.data, w = b - a + 1, o = new Float32Array(K * w);
+    for (let k = 0; k < K; k++) { o.set(L.subarray(k * V + a, k * V + b), k * w); o[k * w + w - 1] = L[k * V + V - 1]; } return o;
   }
-  // Espectrograma mel no formato do Whisper: 80 x 3000.
-  function mel(x) {
-    if (!filt) setup(); const F = WIN * 100, out = new Float32Array(80 * F), P = new Float32Array(BINS), a = new Float32Array(201), b = new Float32Array(201); let mx = -1e9;
-    for (let f = 0; f < F; f++) {
-      const o = f * HOP - NF / 2, g = i => { const j = Math.abs(o + i); return (x[j] || 0) * win[i]; };
-      a[0] = g(0); b[0] = 0; for (let i = 1; i < 200; i++) { const p = g(i), q = g(NF - i); a[i] = p + q; b[i] = p - q; } a[200] = g(200); b[200] = 0;
-      for (let k = 0; k < BINS; k++) { let re = 0, im = 0, z = 0; for (let i = 0; i <= 200; i++) { re += a[i] * cs[z]; im += b[i] * sn[z]; z += k; if (z >= NF) z -= NF; } P[k] = re * re + im * im; }
-      for (let m = 0; m < 80; m++) { let s = 0; for (const [k, w] of filt[m]) s += P[k] * w; const v = Math.log10(Math.max(1e-10, s)); out[m * F + f] = v; if (v > mx) mx = v; }
+  // Junta os trechos, usando de cada um a parte longe das bordas.
+  function join(parts, len, V) {
+    const T = Math.ceil(len / SR * FR), n = parts.length, L = new Float32Array(T * V).fill(-20), h = (WIN - STEP) / 2 * FR; for (let t = 0; t < T; t++) L[t * V + V - 1] = 0;
+    parts.forEach((p, i) => { const K = p.length / V, z = i < n - 1 ? Math.min(K, WIN * FR - h) : K; for (let k = i ? h : 0; k < z; k++) { const t = i * STEP * FR + k; if (t < T) L.set(p.subarray(k * V, (k + 1) * V), t * V); } }); return { L, T, V };
+  }
+  // Idiomas: o modelo português também encaixa bem espanhol e italiano; o outro lê os demais.
+  const BLOCK = { en: 512, es: 768, it: 1024, fr: 1792 }, kind = (lang, text) => lang === 'pt' || text && (lang === 'es' || lang === 'it') ? 'pt' : 'mu';
+  const span = (k, lang) => k === 'pt' ? [0, 128] : [BLOCK[lang] ?? 512, (BLOCK[lang] ?? 512) + 256];
+  const STOP = { pt: 'não que você uma um meu minha eu é com pra os as do da em no na mais quando só vou tem ser', en: 'the and you i to my it me in is of that your we be on for all with', es: 'que no el la los las y mi tu es un una con yo te lo en por cuando más', fr: 'je tu le la les et des un une est pas que dans mon ma sur pour qui moi toi', it: 'che non il la di e un una mi ti sono per con più come io gli è del' };
+  function lang(text) { const w = text.toLowerCase().match(/\p{L}+/gu) || []; let b = 'pt', m = 0; for (const k in STOP) { const s = new Set(STOP[k].split(' ')), c = w.filter(x => s.has(x)).length; if (c > m) { m = c; b = k; } } return b; }
+  const clean = w => w.toLowerCase().replace(/[’`´]/g, "'").replace(/[^\p{L}\p{N}']/gu, '');
+  function dict(tk) { const m = new Map(); tk.forEach((s, i) => { if (s === '<unk>' || !/^▁?[\p{L}']*$/u.test(s) || !s) return; const k = s.toLowerCase(); if (!m.has(k)) m.set(k, []); m.get(k).push(i); }); return m; }
+  // Todas as formas de escrever a letra com as sílabas do modelo.
+  function graph(lines, D) {
+    const ch = [], ws = [], le = [0], A = []; lines.forEach((l, i) => { l.forEach((w, k) => { const p = ch.length, q = [...clean(w)].map(c => D.has(c) ? c : c.normalize('NFD')[0]).filter(c => D.has(c)); if (q.length) { ch.push('▁', ...q); ws.push({ i, k, p }); } }); le.push(ch.length); });
+    for (let p = 0; p < ch.length; p++) { let s = ''; for (let n = 1; n <= 8 && p + n <= ch.length; n++) { const c = ch[p + n - 1]; if (n > 1 && c === '▁') break; s += c; const t = D.get(s); if (t) A.push([p, p + n, t]); } }
+    return { ch, ws, le: [...new Set(le)], A };
+  }
+  // Viterbi sobre a música toda. Entre versos pode haver outros sons; pular verso custa SKIP. Em modo livre
+  // começa e termina em qualquer verso e pode voltar atrás: serve para achar repetições.
+  function core({ L, T, V }, g, free) {
+    const G = free ? 4 : 3, LOW = -7, SKIP = 120, BACK = 10, IN = .2, N = g.ch.length + 1, n = g.A.length, le = g.le, s = Int32Array.from(g.A, a => a[0]), e = Int32Array.from(g.A, a => a[1]), t1 = Int32Array.from(g.A, a => a[2][0]), t2 = Int32Array.from(g.A, a => a[2][1] ?? a[2][0]);
+    const edge = new Uint8Array(N), bp = new Int32Array(T * N), st = new Uint8Array(T * n), S = new Float32Array(n).fill(-1e9); let P = new Float32Array(N).fill(-1e9), Q = new Float32Array(N), fill = 0; le.forEach((p, i) => { edge[p] = 1; if (p < N - 1 || !i) P[p] = free ? 0 : -SKIP * i; });
+    for (let t = 0; t < T; t++) {
+      const r = t * V, q = t * N, w = t * n; let mx = -1e9; for (let v = 0; v < V; v++) if (L[r + v] > mx) mx = L[r + v]; const b = L[r + V - 1], fb = Math.max(b, mx - G), bb = Math.max(b, LOW) - IN; fill += fb;
+      for (let p = 0; p < N; p++) { Q[p] = P[p] + (edge[p] ? fb : bb); bp[q + p] = -1; }
+      for (let a = 0; a < n; a++) { const l = Math.max(L[r + t1[a]], L[r + t2[a]], LOW), y = P[s[a]]; if (y > S[a]) { S[a] = y + l; st[w + a] = 1; } else S[a] += l; if (S[a] > Q[e[a]]) { Q[e[a]] = S[a]; bp[q + e[a]] = a; } }
+      if (free) { let m = -1e9, z = 0; for (let i = le.length - 1; i >= 0; i--) { const p = le[i], v = Q[p]; if (m - BACK > v) { Q[p] = m - BACK; bp[q + p] = -3 - z; } if (v > m) { m = v; z = p; } } }
+      else for (let i = 1; i < le.length; i++) { const p = le[i], z = le[i - 1]; if (Q[z] - SKIP > Q[p]) { Q[p] = Q[z] - SKIP; bp[q + p] = -3 - z; } }
+      [P, Q] = [Q, P];
     }
-    for (let i = 0; i < out.length; i++) out[i] = (Math.max(out[i], mx - 8) + 4) / 4; return out;
+    let p = N - 1; if (free) for (const z of le) if (P[z] > P[p]) p = z; const gain = P[p] - fill, path = []; let a = -1;
+    for (let t = T - 1; t >= 0;) { if (a < 0) { let k = bp[t * N + p]; while (k < -1) { p = -3 - k; k = bp[t * N + p]; } if (k === -1) { t--; continue; } a = k; path.push({ a, b: t, s: t }); } path[path.length - 1].s = t; if (st[t * n + a]) { p = s[a]; a = -1; } t--; }
+    path.reverse(); const at = new Map(g.ws.map(w => [w.p, w])), out = []; let cur = null, end = -1;
+    for (const c of path) { let m = LOW; for (let t = c.s; t <= c.b; t++) m = Math.max(m, L[t * V + t1[c.a]], L[t * V + t2[c.a]]); const w = at.get(s[c.a]); if (w) { if (!cur || cur.i !== w.i || w.p !== end) out.push(cur = { i: w.i, w: [], q: 0, n: 0 }); cur.w.push([c.s / FR, (c.b + 1) / FR, w.k]); } else cur.w[cur.w.length - 1][1] = (c.b + 1) / FR; cur.n++; if (m > -4) cur.q++; end = e[c.a]; }
+    // Palavra mal ouvida que ficou solta longe do verso encosta nas vizinhas.
+    for (const { w } of out) { const n = w.length; for (let k = Math.ceil(n / 2) - 1; k >= 0 && n > 1; k--) { const z = w[k + 1][0]; if (z - w[k][0] > 1.6) for (let j = k, e = z; j >= 0; j--) { if (w[j][1] > e - .02 && j < k) break; w[j][0] = Math.max(0, e - .35); w[j][1] = e; e = w[j][0]; } } for (let k = Math.ceil(n / 2); k < n && n > 1; k++) { const y = w[k - 1]; if (w[k][0] - y[1] > 2.5) { w[k][0] = y[1] + .1; w[k][1] = y[1] + .4; } } }
+    return { out, gain };
   }
-  function vocab(text) { bytes = []; for (const l of text.split('\n')) { const [b, i] = l.split(' '); if (i !== undefined) bytes[+i] = Uint8Array.from(atob(b), c => c.charCodeAt(0)); } }
-  const dec = new TextDecoder(), str = ids => { let n = 0; for (const i of ids) n += bytes[i]?.length || 0; const u = new Uint8Array(n); n = 0; for (const i of ids) if (bytes[i]) { u.set(bytes[i], n); n += bytes[i].length; } return dec.decode(u); };
-  let banned;
-  const ban = () => { banned = new Uint8Array(51865); for (let i = 0; i < EOT; i++) { const s = str([i]); if (/[♪♫♩♬\[\]{}<>()*#_@~^|\\/"«»=+]|--/.test(s)) banned[i] = 1; } for (let i = EOT + 1; i < T0; i++) banned[i] = 1; };
-
-  async function pass(ort, S, x, lang, tick) {
-    const T = 1500, f32 = (d, s) => new ort.Tensor('float32', d, s), e = await S.enc.run({ mel: f32(mel(x), [1, 80, WIN * 100]) }), K = e.n_layer_cross_k.data, V = e.n_layer_cross_v.data, feed = {}, sc = Math.pow(64, -.25);
-    for (let l = 0; l < 12; l++) {
-      const k = new Float32Array(768 * T), v = new Float32Array(768 * T), o = l * T * 768;
-      for (let t = 0; t < T; t++) for (let h = 0; h < 12; h++) for (let d = 0; d < 64; d++) { const s = o + t * 768 + h * 64 + d; k[(h * 64 + d) * T + t] = K[s] * sc; v[(h * T + t) * 64 + d] = V[s]; }
-      feed['ck' + l] = f32(k, [1, 12, 64, T]); feed['cv' + l] = f32(v, [1, 12, T, 64]);
+  const voiced = (E, a, b) => { let n = 0; for (let t = a; t < b; t++) { let m = E.V - 1; for (let v = 0; v < E.V - 1; v++) if (E.L[t * E.V + v] > E.L[t * E.V + m]) m = v; if (m < E.V - 1) n++; } return n; };
+  // Encaixa a letra no som. q: parte das sílabas que o som confirma; more: versos repetidos que o texto não trazia.
+  function align(E, text) {
+    const lines = text.replace(/\r/g, '').split('\n').map(l => l.replace(/[\[\]{}]/g, '').trim()).filter(Boolean).map(l => l.split(/\s+/)), g = graph(lines, dict(E.tk)); if (!g.ws.length) return { l: [], q: 0, more: 0 };
+    let l = core(E, g).out, more = 0; const q = l.reduce((s, x) => s + x.q, 0) / Math.max(1, l.reduce((s, x) => s + x.n, 0));
+    for (let k = 0; k < 2; k++) { // trechos cantados que sobraram
+      const add = []; for (let i = 0; i <= l.length; i++) { const a = i ? Math.ceil(l[i - 1].w.at(-1)[1] * FR) + 1 : 0, b = i < l.length ? Math.floor(l[i].w[0][0] * FR) - 1 : E.T; if (b - a < 30 || voiced(E, a, b) < 8) continue; const r = core({ L: E.L.subarray(a * E.V, b * E.V), T: b - a, V: E.V }, g, true); if (r.gain > 15) for (const u of r.out) if (u.q >= u.n * .4) add.push({ ...u, w: u.w.map(w => [w[0] + a / FR, w[1] + a / FR, w[2]]) }); }
+      if (!add.length) break; more += add.length; l = [...l, ...add].sort((a, b) => a.w[0][0] - b.w[0][0]);
     }
-    tick?.(.5);
-    let kc, vc, off;
-    const step = async ids => {
-      const r = await S.dec.run({ tokens: new ort.Tensor('int64', BigInt64Array.from(ids, BigInt), [1, ids.length]), offset: new ort.Tensor('int64', BigInt64Array.of(BigInt(off)), [1]), in_n_layer_self_k_cache: kc, in_n_layer_self_v_cache: vc, ...feed });
-      kc = r.out_n_layer_self_k_cache; vc = r.out_n_layer_self_v_cache; off += ids.length; const n = ids.length - 1;
-      return { L: r.logits.data.subarray(n * 51865, (n + 1) * 51865), A: r.align.data.slice(n * T, (n + 1) * T) };
-    };
-    const reset = () => { kc = f32(new Float32Array(12 * CTX * 768), [12, 1, CTX, 768]); vc = f32(new Float32Array(12 * CTX * 768), [12, 1, CTX, 768]); off = 0; };
-    reset(); let r = await step([50258]);
-    const lse = (L, a, b) => { let m = -1e9; for (let i = a; i < b; i++) if (L[i] > m) m = L[i]; let s = 0; for (let i = a; i < b; i++) s += Math.exp(L[i] - m); return m + Math.log(s); };
-    const quiet = Math.exp(r.L[NOSP] - lse(r.L, 0, 51865));
-    if (!LANG[lang]) { let b = 'pt'; for (const k in LANG) if (r.L[LANG[k]] > r.L[LANG[b]]) b = k; lang = b; }
-    reset(); r = await step([50258, LANG[lang], 50359]);
-    const lim = Math.min(1500, Math.ceil(x.length / SR * 50) + 5), out = [], rows = []; let lp = 0, last = -1, open = false;
-    while (out.length < CTX - 8) {
-      const L = r.L, n = out.length, p1 = n && out[n - 1] >= T0, p2 = n < 2 || out[n - 2] >= T0;
-      const okT = !(p1 && p2 && n > 1), okX = !(n === 0) && !(p1 && !p2), from = T0 + Math.max(0, last + (p1 && !p2 ? 0 : 1)), to = Math.min(T0 + (n ? lim : 100), 51865);
-      let bi = -1, bv = -1e9, ti = -1, tv = -1e9;
-      if (okX) for (let i = 0; i <= EOT; i++) if (!banned[i] && !(i === EOT && n < 2) && L[i] > bv) { bv = L[i]; bi = i; }
-      if (n && p1 && !p2 && L[EOT] > bv) { bv = L[EOT]; bi = EOT; }
-      if (okT) for (let i = from; i < to; i++) if (L[i] > tv) { tv = L[i]; ti = i; }
-      let c = bi; if (bi < 0 || (ti >= 0 && lse(L, from, to) > bv)) c = ti; if (c < 0) break;
-      lp += L[c] - lse(L, 0, 51865); if (c === EOT) break; out.push(c); rows.push(r.A); if (c >= T0) last = c - T0;
-      // laço de repetição: corta o que se repetiu
-      let loop = 0; for (const w of [1, 2, 3, 4, 6, 8, 10, 12, 14, 16]) { const need = w < 4 ? 5 : w < 9 ? 4 : 3; if (out.length >= w * need) { const tx = out.filter(z => z < EOT), tail = tx.slice(-w).join(); let q = 1; while (tx.length >= w * (q + 1) && tx.slice(-w * (q + 1), -w * q).join() === tail) q++; if (q >= need) { loop = w * (q - 1); break; } } }
-      if (loop) { while (loop > 0 && out.length) { if (out.pop() < EOT) loop--; rows.pop(); } break; }
-      if (n % 6 === 5) tick?.(.5 + .5 * Math.min(1, last / lim)); r = await step([c]);
-    }
-    const avg = lp / Math.max(1, out.length), segs = []; if (quiet > .75 && avg < -.9 || avg < -2.4) return { lang, segs, avg, quiet, end: 0 };
-    let s = null; out.forEach((t, i) => { if (t >= T0) { const z = (t - T0) / 50; if (s && s.ids.length) { s.b = z; segs.push(s); s = null; } if (!s) s = { a: z, ids: [], rows: [] }; else s.a = z; if (segs.length && segs[segs.length - 1].b === z && s.ids.length === 0) s.a = z; } else { if (!s) s = { a: 0, ids: [], rows: [] }; s.ids.push(t); s.rows.push(rows[i]); } });
-    if (s && s.ids.length) { s.b = Math.min(x.length / SR, s.a + s.ids.length * .35); segs.push(s); }
-    return { lang, avg, quiet, end: segs.length ? segs[segs.length - 1].b : 0, segs: segs.filter(q => !FAKE.test(str(q.ids))).map(words).filter(w => w.length) };
+    const r2 = v => Math.round(v * 100) / 100;
+    return { q, more, l: l.map((x, i) => { const nx = l[i + 1]?.w[0][0] ?? 1e9, W = lines[x.i], h = new Map(x.w.map(w => [w[2], w])), o = []; W.forEach((w, k) => { const t = h.get(k), a = t ? t[0] : o.length ? o[o.length - 1][1] : x.w[0][0]; o.push([a, t ? t[1] : a, w]); }); return o.map((w, k) => { const z = o[k + 1]?.[0] ?? Math.min(nx, w[1] + .35); return [r2(w[0]), r2(Math.max(w[0] + .05, z - w[1] < 1 ? z : w[1] + .3)), w[2]]; }); }) };
   }
-  // Frases que o modelo inventa em trechos sem canto.
-  const FAKE = /amara\.org|legendas? (pela|por|feitas)|inscreva-se|(obrigad[oa]|gracias|thank(s| you)) (por|for) (assistir|ver|watching)|subt[ií]tul(os|es)|subtitles by|sous-titr|^\s*(m[uú]sica|music)\W*$/i;
-  // Se o modelo parar antes do fim da janela, continua de onde ele parou.
-  async function run(ort, S, x, lang, tick) {
-    let from = 0, all = null; const len = x.length / SR;
-    for (let k = 0; k < 3; k++) {
-      const r = await pass(ort, S, x.slice(Math.round(from * SR)), lang, p => tick?.(k ? 1 - .1 / k + .1 / k * p : p * .9)), sh = r.segs.map(g => g.map(w => [w[0] + from, w[1] + from, w[2]]));
-      if (!all) { all = { ...r, segs: sh }; lang = r.lang; } else all.segs.push(...sh);
-      from += r.end; if (r.end < 1 || len - from < 4) break;
-    }
-    tick?.(1); return all;
+  // Lê a letra do som, sem texto de apoio.
+  function read(E) {
+    const { L, T, V, tk } = E, W = []; let p = -1; for (let t = 0; t < T; t++) { let m = V - 1; for (let v = 1; v < V - 1; v++) if (L[t * V + v] > L[t * V + m]) m = v; if (m !== p && m < V - 1) { const s = tk[m]; if (s[0] === '▁' || !W.length) W.push([t / FR, (t + 1) / FR, s.replace('▁', '')]); else { const w = W[W.length - 1]; w[2] += s; w[1] = (t + 1) / FR; } } p = m; }
+    const out = []; let c = null; for (const w of W.filter(w => /\p{L}/u.test(w[2]))) { const l = c && c[c.length - 1]; if (!l || w[0] - l[1] > 1.1 || /[.!?]$/.test(l[2]) && w[0] - l[1] > .3) out.push(c = []); c.push(w); }
+    const cut = l => { if (l.reduce((a, w) => a + w[2].length + 1, 0) <= 44 || l.length < 5) return [l]; let b = 2, m = -1; for (let i = 2; i <= l.length - 2; i++) { const s = (l[i][0] - l[i - 1][1] + (/[,.;!?]$/.test(l[i - 1][2]) ? .8 : 0) + (/^\p{Lu}/u.test(l[i][2]) ? .4 : 0)) * (1 - Math.abs(i / l.length - .5) * 1.4); if (s > m) { m = s; b = i; } } return [...cut(l.slice(0, b)), ...cut(l.slice(b))]; };
+    const r2 = v => Math.round(v * 100) / 100, A = out.filter(l => l.length > 1 || l[0][2].length > 3).flatMap(cut); return A.map((l, i) => l.map((w, k) => { const nx = l[k + 1]?.[0] ?? Math.min(A[i + 1]?.[0][0] ?? 1e9, w[1] + .35); return [r2(w[0]), r2(Math.max(w[0] + .05, nx - w[1] < 1 ? nx : w[1] + .3)), w[2]]; }));
   }
-  // Alinha as palavras de um segmento com a atenção do modelo (DTW).
-  function words(s) {
-    const a = Math.max(0, Math.floor(s.a * 50) - 6), b = Math.min(1500, Math.ceil(s.b * 50) + 4), M = b - a, N = s.ids.length; if (M < 2) return [];
-    const W = s.rows.map(r => { const o = new Float32Array(M); for (let j = 0; j < M; j++) { const v = []; for (let k = -3; k <= 3; k++) v.push(r[Math.min(b - 1, Math.max(a, a + j + k))]); v.sort((p, q) => p - q); o[j] = v[3]; } let m = 0, d = 0; for (const v of o) m += v / M; for (const v of o) d += (v - m) ** 2 / M; d = Math.sqrt(d) || 1; return o.map(v => (v - m) / d); });
-    const D = Array.from({ length: N }, () => new Float32Array(M)), B = Array.from({ length: N }, () => new Uint8Array(M));
-    for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) { const c = -W[i][j]; if (!i && !j) { D[i][j] = c; continue; } const dg = i && j ? D[i - 1][j - 1] : 1e9, up = i ? D[i - 1][j] : 1e9, lf = j ? D[i][j - 1] : 1e9; if (dg <= up && dg <= lf) { D[i][j] = c + dg; B[i][j] = 0; } else if (lf <= up) { D[i][j] = c + lf; B[i][j] = 1; } else { D[i][j] = c + up; B[i][j] = 2; } }
-    const st = new Array(N).fill(0); let i = N - 1, j = M - 1; while (i > 0 || j > 0) { st[i] = j; if (!i) { j--; continue; } if (!j) { i--; continue; } const k = B[i][j]; if (k !== 1) i--; if (k !== 2) j--; } st[0] = Math.min(st[0], st[1] ?? 1e9);
-    const out = []; let cur = null; const sp = 32;
-    s.ids.forEach((t, k) => { const by = bytes[t], punct = by && by.length < 3 && /^[.,!?;:…\-]+$/.test(str([t]).trim()); if (!cur || (by && by[0] === sp && !punct)) out.push(cur = { ids: [], t: k ? (a + st[k]) / 50 : 0, first: !k }); cur.ids.push(t); });
-    // o início do primeiro termo: primeiro pico forte de atenção
-    if (out[0]) { const r = W[0]; let p = 0; const mx = Math.max(...r); while (p < M - 1 && r[p] < mx * .5) p++; out[0].t = Math.min(out[1]?.t ?? s.b, Math.max(s.a, (a + p) / 50)); }
-    if (out[1] && out[1].t - out[0].t > 1.2) { const u = out[1].t - Math.min(.7, .12 + .09 * str(out[0].ids).trim().length); out[0].t = Math.max(out[0].t, u); }
-    return out.map((w, k) => [w.t, Math.max(w.t + .08, Math.min(out[k + 1]?.t ?? Math.max(s.b, w.t + .25), w.t + 2.5)), str(w.ids).replace(/[\[\]{}\uFFFD]/g, '').trim()]).filter(w => w[2]);
-  }
-  const count = len => Math.max(1, Math.ceil((len / SR - 4) / STEP));
-  // Junta as janelas: cada palavra pertence à janela em que está mais longe da borda.
-  function join(parts, n) {
-    const L = []; for (let i = 0; i < n; i++) { const p = parts[i]; if (!p) continue; const o = i * STEP, lo = i ? o + 2 : -1, hi = i < n - 1 ? o + STEP + 2 : 1e9; for (const s of p.segs) { const w = s.map(q => [q[0] + o, q[1] + o, q[2]]).filter(q => q[0] >= lo && q[0] < hi); if (w.length) L.push(w); } }
-    L.sort((a, b) => a[0][0] - b[0][0]);
-    const out = []; for (let l of L) { // versos longos quebram na maior pausa perto do meio ou na vírgula
-      const cut = l => { const len = l.reduce((a, w) => a + w[2].length + 1, 0); if (len <= 46 || l.length < 5) return [l]; let b = 0, bs = -1; for (let i = 2; i <= l.length - 2; i++) { const g = l[i][0] - l[i - 1][0] - .06 * l[i - 1][2].length, mid = 1 - Math.abs(i / l.length - .5) * 1.4, s = (g + (/[,.;!?]$/.test(l[i - 1][2]) ? .8 : 0) + (/^[A-ZÀ-Ý]/.test(l[i][2]) ? .4 : 0)) * mid; if (s > bs) { bs = s; b = i; } } return [...cut(l.slice(0, b)), ...cut(l.slice(b))]; };
-      out.push(...cut(l)); }
-    return out.map(l => l.map(w => [Math.round(w[0] * 100) / 100, Math.round(w[1] * 100) / 100, w[2]]));
-  }
-  // Letra colada pela pessoa: casa com as palavras ouvidas e herda os tempos.
+  // Sem o áudio à mão: casa a letra corrigida com a anterior e herda os tempos.
   const nrm = s => s.normalize('NFD').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
   function sim(a, b) { if (a === b) return 1; const m = a.length, n = b.length; if (!m || !n) return 0; let p = Array.from({ length: n + 1 }, (_, i) => i); for (let i = 1; i <= m; i++) { const q = [i]; for (let j = 1; j <= n; j++) q[j] = Math.min(p[j] + 1, q[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = q; } return 1 - p[n] / Math.max(m, n); }
   function fit(text, heard, end) {
@@ -123,13 +98,13 @@ const Lyrics = (() => {
     const out = []; let k = 0; lines.forEach(l => { if (!l) return; out.push(l.map(w => { const u = U[k++]; return [Math.round(u.a * 100) / 100, Math.round(u.b * 100) / 100, w]; })); });
     return out;
   }
-  return { SR, WIN, STEP, count, join, fit, run, vocab, ban, mel, sim, nrm };
+  return { SR, WIN, STEP, count, hear, join, kind, span, lang, align, read, fit, sim, nrm };
 })();
 if (typeof module !== 'undefined') module.exports = Lyrics;
 else if (typeof window === 'undefined') {
   let S, wait = Promise.resolve();
   onmessage = e => { const d = e.data; wait = wait.then(async () => { try {
-    if (d.init) { importScripts('ort.wasm.min.js'); ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1; ort.env.wasm.wasmPaths = d.base; ort.env.wasm.wasmBinary = await d.wasm.arrayBuffer(); const o = { executionProviders: ['wasm'] }; Lyrics.vocab(d.vocab); Lyrics.ban(); S = {}; S.enc = await ort.InferenceSession.create(new Uint8Array(await d.enc.arrayBuffer()), o); S.dec = await ort.InferenceSession.create(new Uint8Array(await d.dec.arrayBuffer()), o); postMessage({ ready: 1 }); }
-    else postMessage({ i: d.i, r: await Lyrics.run(ort, S, d.x, d.lang, p => postMessage({ i: d.i, p })) });
+    if (d.init) { importScripts('ort.wasm.min.js'); ort.env.wasm.numThreads = 1; ort.env.wasm.wasmPaths = d.base; ort.env.wasm.wasmBinary = await d.wasm.arrayBuffer(); S = await ort.InferenceSession.create(new Uint8Array(await d.net.arrayBuffer()), { executionProviders: ['wasm'] }); postMessage({ ready: 1 }); }
+    else { const r = await Lyrics.hear(ort, S, d.x, d.a, d.b); postMessage({ i: d.i, r }, [r.buffer]); }
   } catch (err) { postMessage({ i: d.i, err: String(err?.message || err) }); } }); };
 }

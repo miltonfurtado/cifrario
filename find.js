@@ -58,7 +58,7 @@ else {
     list = LrcText.rank(rs, q, Listen.dur(sid), Listen.heard(sid));
     if (list.length) { $('find-m').textContent = 'Encontrei esta letra. Confira se é a versão certa.'; card(); return true; }
     $('find-w').hidden = false; $('find-m').textContent = blocked ? (window.claude ? 'O claude.ai não deixa esta página ler outros sites. Procurando páginas com a letra' : 'A base de letras não respondeu. Tente de novo ou cole a letra.') : 'Não encontrei esta música na base de letras. Procurando em outras páginas';
-    const L = await pages(q); if (my !== run) return false; links(q, L); $('find-m').textContent = (L.length ? 'Encontrei estas páginas. ' : '') + 'Abra uma delas, copie a letra e cole abaixo. Eu confiro com o áudio e junto aos acordes.'; return false;
+    const L = await pages(q); if (my !== run) return false; links(q, L); $('find-m').textContent = (L.length ? 'Encontrei estas páginas. ' : blocked && !window.claude ? 'A base de letras não respondeu. ' : '') + 'Abra uma delas, copie a letra e cole abaixo. Eu confiro com o áudio e junto aos acordes.'; return false;
   }
   async function pages(q) {
     try {
@@ -69,12 +69,8 @@ else {
   }
   const open_ = () => { if (!dlg.open) dlg.showModal(); };
   function accept() {
-    const c = list[at], s = App.song(); if (!c || s.id !== id) return dlg.close(); const h = Listen.heard(id), a = Listen.an(), end = a.t[a.t.length - 1], near = c.lrc && s.src !== 'mic' && c.gap != null && c.gap <= 2.5; after = null; dlg.close();
-    const m = h?.length ? LrcText.match(h, c.text) : null;
-    if (near && (m === null || m < .3)) { Listen.cancel(id); Listen.set(id, LrcText.lines(c.lrc, end)); }
-    else if (h?.length && !Listen.busy(id)) Listen.set(id, Lyrics.fit(c.text, h, end));
-    else return Listen.want(id, c.text);
-    App.say('Letra e acordes sincronizados');
+    const c = list[at], s = App.song(); if (!c || s.id !== id) return dlg.close(); const a = Listen.an(), near = c.lrc && s.src !== 'mic' && c.gap != null && c.gap <= 2.5;
+    after = null; dlg.close(); Listen.want(id, c.text, near ? LrcText.lines(c.lrc, a.t[a.t.length - 1]) : null);
   }
   $('find-y').onclick = accept; $('find-n').onclick = () => { at = (at + 1) % list.length; card(); };
   const refuse = () => { const f = after; after = null; dlg.close(); f?.(); };

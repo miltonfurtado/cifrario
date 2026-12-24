@@ -7,12 +7,16 @@
 - Cifra sem letra não serve: a letra é extraída do áudio e sincronizada com os acordes, e pode ser corrigida ou colada.
 - A letra é buscada na internet (LRCLIB) e só entra com o aceite da pessoa. No claude.ai a rede é bloqueada: `sample` com pesquisa traz links, nunca o texto, e a pessoa cola.
 - O áudio não é enviado nem gravado; só a cifra é salva.
+- Nunca mostrar E#, B#, Fb ou Cb: saem como F, C, E e B (`tidy`, `move`, `respell`), em qualquer tom.
+- A escuta começa junto com a análise dos acordes; com a música já ouvida, colar ou trocar a letra é imediato.
+- Letra que bate pouco com o som (`q` < 0,45) leva aviso; nunca dizer que sincronizou bem sem conferir.
 
 ## Arquivos
-- `theory.js` harmonia, níveis (`level`), grade (`sheet`); `analysis.js` batidas e acordes (Worker); `listen.js` pedido, microfone e player; `find.js` letra da internet, `lyrics.js` voz para letra com tempo por palavra (Whisper small int8 em `model/`, em partes de 30 MB, ONNX Runtime Web), `app.js` editor e biblioteca; `pdf.js` exportação.
+- `theory.js` harmonia, níveis (`level`), grade (`sheet`); `analysis.js` batidas e acordes (Worker); `listen.js` pedido, microfone e player; `find.js` letra da internet, `lyrics.js` voz (FastConformer CTC da NVIDIA, int8, gzip em partes de 30 MB em `model/`, ONNX Runtime Web): `read` lê a letra do som, `align` encaixa uma letra conhecida e acha versos repetidos, `app.js` editor e biblioteca; `pdf.js` exportação.
 - Testes: `node test.js`.
 
 ## Hospedagem
 - GitHub Pages, a partir da raiz da `main`. O mesmo código roda no claude.ai; `window.claude` distingue os dois.
 - Fora do claude.ai não há Spotify: a LRCLIB identifica a música e traz a letra.
 - Caminhos sempre relativos (o site fica em `/cifrario/`). Arquivos de até 100 MB cada (limite do GitHub).
+- `model/pt-*` português (também encaixa es/it); `model/mu-*` lê en, es, fr, it. Medido em 14 gravações reais (JamendoLyrics): ver README.

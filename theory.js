@@ -11,6 +11,12 @@ const Theory = (() => {
     const m = RE.exec(s.trim()); if (!m) return null;
     return { root: m[1] + norm(m[2]), suf: norm(m[3]), bass: m[4] ? m[4] + norm(m[5]) : '' };
   }
+  // Grafia de músico: Mi#, Si#, Fáb e Dób não aparecem; saem como F, C, E e B.
+  const EASY = { 'E#': 'F', 'B#': 'C', 'Fb': 'E', 'Cb': 'B' }, easy = n => EASY[n] || n;
+  const tidyName = s => { const c = chord(s); return c ? easy(c.root) + c.suf + (c.bass ? '/' + easy(c.bass) : '') : s; };
+  const tidy = body => /[EB][#♯]|[FC][b♭]/.test(body) ? moveBody(body, 'C', 'C') : body;
+  // Letra que a nota teria na escala, para transpor e contar graus sem erro (o F de Fá# conta como sétimo grau).
+  function scaled(n, key) { const a = note(n), t = note(tonic(key)), alt = { F: 'E#', C: 'B#', E: 'Fb', B: 'Cb' }[n]; if (!alt) return a; const d = mod(a.l - t.l, 7), acc = mod(a.pc - t.pc - PC[d] + 6, 12) - 6; return acc === -1 && (d === 0 || d === 3) || acc === 1 && (d === 2 || d === 6 || d === 4 && isMinor(key)) ? note(alt) : a; }
   const isMinor = k => /m$/.test(k), tonic = k => k.replace(/m$/, '');
   const keyAt = (pc, minor) => KEYS[minor ? 'min' : 'maj'][mod(pc, 12)];
   const keyShift = (k, n) => keyAt(note(tonic(k)).pc + n, isMinor(k));
@@ -18,20 +24,20 @@ const Theory = (() => {
 
   // Move pela distância escrita entre os tons, para manter a grafia certa (F# em Mi, Gb em Réb).
   function moveNote(n, from, to) {
-    const a = note(n), f = note(tonic(from)), t = note(tonic(to));
+    const a = scaled(n, from), f = note(tonic(from)), t = note(tonic(to));
     const l = mod(a.l + t.l - f.l, 7), pc = mod(a.pc + t.pc - f.pc, 12), acc = mod(pc - PC[l] + 6, 12) - 6;
     if (Math.abs(acc) > 1) return (flatKey(to) ? FLAT : SHARP)[pc];
-    return L[l] + (acc === 1 ? '#' : acc === -1 ? 'b' : '');
+    return easy(L[l] + (acc === 1 ? '#' : acc === -1 ? 'b' : ''));
   }
   function move(s, from, to) {
-    const c = chord(s); if (!c || from === to) return s;
+    const c = chord(s); if (!c) return s; if (from === to) return tidyName(s);
     return moveNote(c.root, from, to) + c.suf + (c.bass ? '/' + moveNote(c.bass, from, to) : '');
   }
   const ROM = ['I','II','III','IV','V','VI','VII'];
   function degree(s, key) {
     const c = chord(s); if (!c) return s;
     const t = note(tonic(key)), g = n => {
-      const a = note(n), d = mod(a.l - t.l, 7), acc = mod(a.pc - t.pc - PC[d] + 6, 12) - 6;
+      const a = scaled(n, key), d = mod(a.l - t.l, 7), acc = mod(a.pc - t.pc - PC[d] + 6, 12) - 6;
       return (acc < 0 ? 'b'.repeat(-acc) : '#'.repeat(acc)) + ROM[d];
     };
     return g(c.root) + c.suf + (c.bass ? '/' + g(c.bass) : '');
@@ -289,6 +295,6 @@ const Theory = (() => {
     if (g.key) { const c = chord(g.key); g.key = c ? keyAt(note(c.root).pc, tones(c.suf).includes(3)) : ''; }
     return { ...g, body };
   }
-  return { level, respell, sheet, note, chord, move, degree, tones, voicings, midi, parse, chords, unknown, moveBody, guess, field, readFile, keyAt, keyShift, isMinor, tonic, KEYS, INST };
+  return { tidy, level, respell, sheet, note, chord, move, degree, tones, voicings, midi, parse, chords, unknown, moveBody, guess, field, readFile, keyAt, keyShift, isMinor, tonic, KEYS, INST };
 })();
 if (typeof module !== 'undefined') module.exports = Theory;

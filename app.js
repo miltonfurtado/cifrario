@@ -128,13 +128,14 @@ $('f-key').innerHTML = `<optgroup label="Maior">${opts(T.KEYS.maj)}</optgroup><o
 $('capo').innerHTML = Array.from({ length: 12 }, (_, i) => `<option value="${i}">${i ? i + 'ª casa' : 'Sem'}</option>`).join('');
 $('inst').innerHTML = Object.entries(T.INST).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join('') + '<option value="">Ocultar</option>';
 function open(id) {
-  const s = get(id) || EX[0]; S = store.songs[s.id] || fresh({ ...s }); if (pref.cur !== S.id) stop(); pref.cur = S.id; keep(PREF, pref);
+  const s = get(id) || EX[0]; S = store.songs[s.id] || fresh({ ...s }); if (pref.cur !== S.id) stop(); pref.cur = S.id; keep(PREF, pref); S.body = T.tidy(S.body);
   for (const k of ['title', 'artist', 'key', 'tempo', 'time', 'body']) { const f = $('f-' + k), v = S[k]; if (k === 'time' && ![...f.options].some(o => o.value === v)) f.add(new Option(v, v)); if (f.value !== v) f.value = v; }
   $('page').scrollTop = 0; pal(); list(); draw(); document.dispatchEvent(new Event('song'));
 }
 function pal() {
   $('pal').innerHTML = T.field(S.key).map(c => `<button data-i="[${c}]">${c}</button>`).join('') + ['Introdução', 'Estrofe', 'Refrão', 'Ponte', 'Final'].map(s => `<button class="s" data-i="\n[${s}]\n">${s}</button>`).join('');
 }
+$('f-body').addEventListener('change', e => { const b = T.tidy(e.target.value); if (b !== e.target.value) { e.target.value = b; save({ body: b }); draw(); } });
 $('pal').onmousedown = e => e.preventDefault();
 $('pal').onclick = e => { const b = e.target.closest('button'); if (b) insert(b.dataset.i); };
 function insert(t) {

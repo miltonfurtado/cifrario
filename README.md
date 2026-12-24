@@ -12,13 +12,16 @@ Aplicativo de cifras: analisa o áudio de uma música, encontra os acordes e a l
 
 A análise roda no próprio aparelho, e o áudio não é enviado. Só o título e o artista vão para a [LRCLIB](https://lrclib.net), que fornece as letras. As cifras ficam salvas no navegador.
 
-O reconhecedor de voz baixa 259 MB na primeira vez que é usado. Acordes e palavras podem sair errados: confira antes de tocar.
+O reconhecedor de voz baixa 100 MB na primeira vez que é usado (mais 100 MB se a letra for em inglês ou francês). Acordes e palavras podem sair errados: confira antes de tocar.
 
 ## Desenvolvimento
 Sem etapa de build. Sirva a pasta por HTTP (`python3 -m http.server`) e rode os testes com `node test.js`.
 
+## Precisão do encaixe da letra
+Com a letra correta, em gravações reais da base JamendoLyrics: 89% dos versos a menos de 0,5 s em 8 músicas em espanhol (com o modelo português). Em 6 músicas em inglês e francês, a média foi de 55%, com três músicas quase perfeitas e três ruins. Não há gravações em português nessa base.
+
 ## Componentes de terceiros
-- Whisper small, da OpenAI (MIT), convertido para ONNX pelo projeto sherpa-onnx, com o decodificador modificado, em `model/`
+- FastConformer Hybrid Large PC, português e multilíngue, da NVIDIA (CC BY 4.0): ramo CTC exportado e quantizado pelo projeto sherpa-onnx, aqui compactado e dividido em partes, em `model/`
 - ONNX Runtime Web, da Microsoft (MIT), em `ort*` e `model/ort.bin`
 - jsPDF (MIT) e a fonte Archivo (OFL), carregados da internet
 
