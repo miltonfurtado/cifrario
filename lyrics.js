@@ -115,9 +115,20 @@ const Lyrics = (() => {
     const out = []; let k = 0; lines.forEach((l, i) => { out.push(flag(l.map(w => { const u = U[k++]; return [Math.round(u.a * 100) / 100, Math.round(u.b * 100) / 100, w]; }), mark[i])); });
     return out;
   }
+  // Sem som para guiar: reparte os versos pela música, na proporção das sílabas, com uma pausa entre estrofes.
+  function deal(text, a, z) {
+    const { lines, mark } = parse(text), W = lines.map((l, i) => l.reduce((s, w) => s + syll(w), 0) + 2 + (i && mark[i] ? 4 : 0)), tot = W.reduce((s, v) => s + v, 0) || 1; let c = 0;
+    return lines.map((l, i) => { const gap = i && mark[i] ? 4 : 0, p = a + (z - a) * (c + gap) / tot; c += W[i]; return flag(spread(l, p, a + (z - a) * c / tot), mark[i]); });
+  }
+  // Versos marcados à mão: at[i] é o início do verso i (ou null para manter o tempo que tinha).
+  function tapped(l, at, end) {
+    const S = l.map((x, i) => at[i] ?? null); let last = -1; for (let i = 0; i < S.length; i++) if (S[i] !== null) last = i; if (last < 0) return l;
+    for (let i = 0; i < S.length; i++) if (S[i] === null) { let p = i - 1, n = i; while (n < S.length && S[n] === null) n++; if (n < S.length) { const a = p >= 0 ? S[p] : Math.max(0, S[n] - (l[n][0][0] - l[i][0][0]) - .01), r = n - p; S[i] = p >= 0 ? a + (S[n] - a) / r : a; } else { const room = end - S[last], had = Math.max(.1, l[l.length - 1].at(-1)[1] - l[last][0][0]); S[i] = S[last] + (l[i][0][0] - l[last][0][0]) * Math.min(1, room / had); } }
+    return l.map((x, i) => flag(spread(x.map(w => w[2]), S[i], S[i + 1] ?? end), x[0][3]));
+  }
   // Parte das palavras novas que já estava, na ordem, na letra anterior.
   function kept(text, old) { const A = parse(text).lines.flat().map(nrm), B = old.flat().map(w => nrm(w[2])); let p = new Uint16Array(B.length + 1); for (const a of A) { const q = new Uint16Array(B.length + 1); for (let j = 1; j <= B.length; j++) q[j] = a === B[j - 1] ? p[j - 1] + 1 : Math.max(p[j], q[j - 1]); p = q; } return p[B.length] / Math.max(1, A.length, B.length); }
-  return { parse, plain, score, kept, spread, SR, WIN, STEP, count, hear, join, kind, span, lang, align, read, fit, sim, nrm };
+  return { deal, tapped, parse, plain, score, kept, spread, SR, WIN, STEP, count, hear, join, kind, span, lang, align, read, fit, sim, nrm };
 })();
 if (typeof module !== 'undefined') module.exports = Lyrics;
 else if (typeof window === 'undefined') {

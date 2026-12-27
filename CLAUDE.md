@@ -13,8 +13,12 @@
 - A escuta começa junto com a análise dos acordes; com a música já ouvida, colar ou trocar a letra é imediato.
 - Letra que bate pouco com o som (`q` < 0,45) leva aviso; nunca dizer que sincronizou bem sem conferir.
 
+- A pessoa sempre consegue pôr a letra sozinha: texto colado nunca é descartado (sem som, `Lyrics.deal` reparte pela música) e os versos podem ser marcados tocando (`Lyrics.tapped`).
+- Termos (lidos em 27/12/2026): o Spotify proíbe analisar o conteúdo dele, passá-lo por modelos e juntá-lo a letras; o YouTube proíbe baixar, guardar cópia e separar áudio e vídeo, e permite o player oficial. Não contornar.
+- Índice de acordes: ver README. Não afirmar 90%: a média medida é 83,6%. Tensões (9, 13) ficam fora: mediam 3% a 12% de acerto.
+
 ## Arquivos
-- `theory.js` harmonia, níveis (`level`), grade (`sheet`); `analysis.js` batidas e acordes (Worker); `listen.js` pedido, microfone e player; `find.js` letra da internet, `lyrics.js` voz (FastConformer CTC da NVIDIA, int8, gzip em partes de 30 MB em `model/`, ONNX Runtime Web): `read` lê a letra do som, `align` encaixa uma letra conhecida e acha versos repetidos, `app.js` editor e biblioteca; `pdf.js` exportação.
+- `theory.js` harmonia, níveis (`level`), grade (`sheet`); `analysis.js` batidas e acordes (Worker; rede BTC em `model/ac.bin`, `neural`; sem ela, a análise simples); `listen.js` pedido, microfone e player; `find.js` letra da internet, `lyrics.js` voz (FastConformer CTC da NVIDIA, int8, gzip em partes de 30 MB em `model/`, ONNX Runtime Web): `read` lê a letra do som, `align` encaixa uma letra conhecida e acha versos repetidos, `app.js` editor e biblioteca; `pdf.js` exportação.
 - Testes: `node test.js`.
 
 ## Hospedagem

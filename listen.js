@@ -40,18 +40,20 @@ dlg.onclose = () => { job++; if (rec) { rec.end(); rec = null; } };
 
 // Análise
 const busy = (t, d, p) => { $('ask-wt').textContent = t; $('ask-wd').textContent = d; $('ask-b').style.width = p * 100 + '%'; };
-function run(x, opt) {
-  const prog = p => busy('Analisando os acordes', p < .15 ? 'Encontrando o pulso' : p < .6 ? 'Separando as notas' : 'Reconhecendo acordes e baixo', p);
+// Rede de acordes (3 MB) e o motor que a executa, guardados no navegador depois da primeira vez.
+let acn = null; const chordNet = () => acn ||= (async () => { if (location.protocol === 'file:') throw Error('local'); const [w, a] = await Promise.all([part('model/ort.bin', () => { }), part('model/ac.bin', () => { })]); return { wasm: await unzip(w), ac: await unzip(a), base: new URL('./', location.href).href }; })().catch(e => { acn = null; throw e; });
+async function run(x, opt) {
+  const prog = p => busy('Analisando os acordes', p < .6 ? 'Reconhecendo os acordes' : p < .75 ? 'Encontrando o pulso' : 'Montando a cifra', p), net = await chordNet().catch(e => { console.warn(e); return null; });
   return new Promise((ok, no) => {
     let w; const local = () => { // sem Worker, analisa na própria página
       const go = () => setTimeout(() => { try { ok(Analysis.analyze(x, opt)); } catch (e) { no(e); } }, 60);
       if (typeof Analysis !== 'undefined') return go(); const s = document.createElement('script'); s.src = 'analysis.js'; s.onload = go; s.onerror = () => no(Error('motor')); document.head.append(s);
     };
-    try { w = new Worker('analysis.js?v=4'); } catch { return local(); }
+    try { w = new Worker('analysis.js?v=5'); } catch { return local(); }
     let begun = false;
     w.onmessage = e => { begun = true; const d = e.data; if ('p' in d) return prog(d.p); w.terminate(); d.ok ? ok(d.ok) : no(Error(d.err)); };
     w.onerror = e => { e.preventDefault?.(); w.terminate(); begun ? no(Error('motor')) : local(); };
-    w.postMessage({ x, opt });
+    w.postMessage({ x, opt, net });
   });
 }
 function mono(b) {
@@ -72,7 +74,7 @@ async function analyse(x, src, url, title) {
   const key = keyOf(r), sh = T.sheet(r, key); if (!sh.times.length) throw Error('silencio');
   App.create({ title: p.title || title || '', artist: p.artist || '', link: p.link || '', src, key, tempo: String(r.bpm), time: r.m + '/4', body: sh.body, an: pack(r) });
   const id = App.song().id; pcm[id] = x; if (url) media[id] = url;
-  pick = null; dlg.close(); App.mode(false); player(); App.say('Acordes prontos'); bar(); if (!touch) extract(id); Find.auto(id);
+  pick = null; dlg.close(); App.mode(false); player(); App.say(r.net ? 'Acordes prontos' : 'Acordes prontos, pela análise simples (menos precisa). Verifique a conexão e analise de novo.'); bar(); if (!touch) extract(id); Find.auto(id);
 }
 const pack = r => JSON.stringify({ t: r.t, c: r.c, m: r.m, p: r.p, bpm: r.bpm, ...(r.l ? { l: r.l } : {}) });
 const keyOf = r => { const s = []; r.c.forEach(([b, n], i) => { const len = (r.c[i + 1]?.[0] ?? r.t.length - 1) - b; if (n) for (let k = 0; k < Math.min(4, Math.ceil(len / 2)); k++) s.push(n); }); return T.guess(T.parse(s.join(' '))); };
@@ -132,7 +134,7 @@ function net(kind) {
   const p = nets[kind] = (async () => { const [tk, z, ...b] = await Promise.all([fetch(`model/${kind}.txt`).then(r => { if (!r.ok) throw Error('modelo'); return r.text(); }), part('model/ort.bin', got), ...Array.from({ length: PARTS }, (_, i) => part(`model/${kind}-${i}.bin`, got))]); return { tk: tk.trim().split('\n').map(l => l.slice(0, l.lastIndexOf(' '))), wasm: await unzip(z), net: await unzip(new Blob(b)) }; })();
   p.catch(() => { delete nets[kind]; }); return p;
 }
-const boot = m => new Promise((ok, no) => { const w = new Worker('lyrics.js?v=4'); w.onmessage = e => e.data.ready ? ok(w) : (w.terminate(), no(Error(e.data.err))); w.onerror = e => no(Error(e.message || 'worker')); w.postMessage({ init: 1, base: new URL('./', location.href).href, wasm: m.wasm, net: m.net }); });
+const boot = m => new Promise((ok, no) => { const w = new Worker('lyrics.js?v=5'); w.onmessage = e => e.data.ready ? ok(w) : (w.terminate(), no(Error(e.data.err))); w.onerror = e => no(Error(e.message || 'worker')); w.postMessage({ init: 1, base: new URL('./', location.href).href, wasm: m.wasm, net: m.net }); });
 function close_() { pool.forEach(w => w.terminate()); pool = []; poolKind = ''; }
 // Ouve a música toda, dividida entre os processos.
 async function listenTo(x, kind, lang, me, live) {
@@ -185,6 +187,26 @@ const draft = async id => { drafts[id] = true; if (await recall(id)) return land
 $('ly-go').onclick = $('fx-y').onclick = () => draft(App.song().id);
 $('ly-x').onclick = () => { ly = null; close_(); bar(); App.say('Leitura cancelada'); };
 const pst = $('paste'); $('ly-p').onclick = $('fx-p').onclick = () => { const a = an(); $('paste-t').value = a?.l ? Lyrics.plain(a.l) : ''; pst.showModal(); };
+// Marcar os versos à mão, com o áudio daqui ou com a música tocando em outro lugar.
+const tp = $('tap'); let tape = null;
+const clk = () => tape.own ? au.currentTime : tape.from ? (performance.now() - tape.from) / 1000 : 0;
+function beat_() { if (!tape || !tp.open) return; $('tap-c').textContent = clock(clk()); requestAnimationFrame(beat_); }
+function lines_() {
+  const { l, at, i } = tape, txt = k => l[k] ? l[k].map(w => w[2]).join(' ') : ''; $('tap-p').textContent = txt(i - 1); $('tap-n').textContent = i < l.length ? txt(i) : 'Fim da letra'; $('tap-f').textContent = txt(i + 1);
+  $('tap-m').textContent = tape.on ? `Verso ${Math.min(i + 1, l.length)} de ${l.length}. Toque no botão (ou na barra de espaço) quando ele começar.` : tape.own ? 'Comece a música e toque em cada verso quando ele for cantado.' : 'Deixe a música pronta onde você costuma ouvir. Comece os dois juntos: toque aqui no mesmo instante em que a música começar.';
+  $('tap-go').textContent = !tape.on ? (tape.own ? 'Tocar a música' : 'Começar agora') : i < l.length ? 'Começou este verso' : 'Concluir'; $('tap-u').disabled = !i; $('tap-ok').hidden = !at.some(v => v != null);
+}
+function tap() {
+  if (!tape.on) { tape.on = true; if (tape.own) { au.currentTime = 0; au.playbackRate = 1; au.play().catch(() => {}); } else tape.from = performance.now(); return lines_(); }
+  if (tape.i >= tape.l.length) return done_(); tape.at[tape.i++] = Math.max(0, Math.round((clk() - .12) * 100) / 100); lines_();
+}
+function done_() { const t = tape, a = an(); tp.close(); if (!t.at.some(v => v != null) || App.song().id !== t.id) return; apply(t.id, Lyrics.tapped(t.l, t.at, a.t[a.t.length - 1])); App.say('Versos no lugar que você marcou. Os acordes acompanharam.'); }
+$('fx-t').onclick = () => { const a = an(), s = App.song(); if (!a?.l?.length) { App.say('Coloque a letra primeiro'); return $('ly-p').click(); } au.pause(); tape = { id: s.id, l: a.l, at: a.l.map(() => null), i: 0, on: false, own: !!media[s.id], from: 0 }; lines_(); tp.showModal(); beat_(); $('tap-go').focus(); };
+$('tap-go').onclick = tap; $('tap-ok').onclick = done_; $('tap-x').onclick = () => tp.close(); $('tap-u').onclick = () => { if (tape.i) { tape.at[--tape.i] = null; lines_(); } }; tp.onclose = () => { au.pause(); tape = null; };
+tp.addEventListener('keydown', e => { if (e.code === 'Space' && !e.repeat) { e.preventDefault(); tap(); } }); tp.addEventListener('keyup', e => { if (e.code === 'Space') e.preventDefault(); });
+// Letra inteira um tempo antes ou depois.
+const slide = d => { const a = an(); if (!a?.l?.length) return App.say('Esta cifra ainda está sem letra'); const s = d * 60 / a.bpm, end = a.t[a.t.length - 1], r = v => Math.round(Math.min(end, Math.max(0, v + s)) * 100) / 100; apply(App.song().id, a.l.map(x => x.map(w => [r(w[0]), r(w[1]), ...w.slice(2)]))); };
+$('fx-a').onclick = () => slide(-1); $('fx-z').onclick = () => slide(1);
 $('paste-x').onclick = () => pst.close();
 $('paste-ok').onclick = () => {
   const v = $('paste-t').value.trim(), a = an(), s = App.song(); if (!v) return pst.close();
@@ -210,7 +232,8 @@ async function want(id, t, prior, near) {
   if (prior && (near || !pcm[id])) { w.done = near; const l = P.lines.map((W, i) => { const x = Lyrics.spread(W, prior[i], prior[i + 1] ?? end); if (P.mark[i]) x[0].push(P.mark[i]); return x; }).filter(x => x[0][0] < end); if (l.length) apply(id, l); }
   if (pcm[id]) { App.say(w.done ? 'Letra no lugar. Ajustando pelo som.' : ly?.id === id ? 'A letra entra assim que eu terminar de ouvir a música' : 'Ouvindo a música para encaixar a letra'); return extract(id); }
   delete wish[id]; if (prior) return App.say('Letra colocada pelos tempos da base. Anexe o áudio para conferir.');
-  if (a.l?.length) { apply(id, Lyrics.fit(t, a.l, end)); return App.say('Letra trocada. Anexe o áudio para sincronizar com precisão.'); } App.say('Anexe o áudio desta música para sincronizar a letra');
+  if (a.l?.length) { apply(id, Lyrics.fit(t, a.l, end)); return App.say('Letra trocada. Anexe o áudio para sincronizar com precisão.'); }
+  const c = a.c.filter(x => x[1]), l = Lyrics.deal(t, c.length ? a.t[c[0][0]] : 0, end); if (!l.length) return App.say('Não encontrei palavras nesta letra'); apply(id, l); App.say('Letra colocada, repartida pela música. Para acertar os versos, use “Marcar os versos tocando”.');
 }
 
 // Player: destaca o acorde do momento

@@ -6,7 +6,7 @@
 <title>Cifrário</title>
 <meta name="claude:search" content="Cifras para músicos: peça uma música, analise um arquivo de áudio ou o som do microfone e veja a letra sincronizada com os acordes em nível básico, intermediário ou avançado. Sugere a letra encontrada na internet para aceitar. Também escreva ou cole a letra com acordes, mude o tom, use capotraste, veja graus e diagramas de violão, cavaquinho, ukulele e teclado, toque junto e exporte em PDF. Folha branca, acordes em vermelho. Chord recognition, songbook, ChordPro.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,400..800&display=swap">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <header>
@@ -43,7 +43,7 @@
     </div>
     <div class="fix" id="fix" hidden>
       <span>Ajustar a análise</span>
-      <button id="fx-n">Buscar a letra na internet</button><button id="fx-y">Extrair a letra do áudio</button><button id="fx-p">Corrigir ou colar a letra</button>
+      <button id="fx-n">Buscar a letra na internet</button><button id="fx-y">Extrair a letra do áudio</button><button id="fx-p">Escrever, colar ou corrigir a letra</button><button id="fx-t">Marcar os versos tocando</button><button id="fx-a">Letra 1 tempo antes</button><button id="fx-z">Letra 1 tempo depois</button>
       <label>Idioma do canto <select id="ly-g"><option value="auto" selected>Automático<option value="pt">Português<option value="en">Inglês<option value="es">Espanhol<option value="fr">Francês<option value="it">Italiano</select></label>
       <button id="fx-l">Compasso começa 1 tempo antes</button><button id="fx-r">1 tempo depois</button>
       <button id="fx-h">Metade do andamento</button><button id="fx-d">Dobro do andamento</button><button id="fx-re">Analisar de novo com este andamento</button>
@@ -62,7 +62,7 @@
       <div class="grp"><span>Letra</span><button id="sm" aria-label="Diminuir letra">A−</button><button id="lg" aria-label="Aumentar letra">A+</button></div>
       <button id="cols" class="tg" aria-pressed="false">2 colunas</button>
     </div>
-    <div id="ly" hidden><p id="ly-t" role="status"></p><div class="meter" id="ly-m"><i id="ly-b"></i></div><div class="row"><button id="ly-n">Buscar a letra na internet</button><button id="ly-go">Rascunho pelo áudio</button><button id="ly-p">Corrigir ou colar a letra</button><button id="ly-x">Cancelar</button></div></div>
+    <div id="ly" hidden><p id="ly-t" role="status"></p><div class="meter" id="ly-m"><i id="ly-b"></i></div><div class="row"><button id="ly-n">Buscar a letra na internet</button><button id="ly-go">Rascunho pelo áudio</button><button id="ly-p">Escrever ou colar a letra</button><button id="ly-x">Cancelar</button></div></div>
     <div id="page" tabindex="0"><article id="sheet"></article></div>
     <div class="stage" id="player" hidden>
       <button id="pl-go" class="go" aria-pressed="false">Tocar</button>
@@ -93,6 +93,13 @@
   </div>
   <div id="ask-w" hidden><h3 id="ask-wt">Analisando</h3><div class="meter"><i id="ask-b"></i></div><p id="ask-wd"></p><button id="ask-stop" class="go" aria-pressed="true" hidden>Parar e analisar</button></div>
 </dialog>
+<dialog id="tap" aria-labelledby="tap-h">
+  <div class="dh"><h2 id="tap-h">Marcar os versos</h2><button id="tap-x">Fechar</button></div>
+  <p id="tap-m" role="status"></p>
+  <div class="tapv"><p id="tap-p"></p><p id="tap-n" aria-live="polite"></p><p id="tap-f"></p></div>
+  <button id="tap-go" class="go" aria-pressed="true"></button>
+  <div class="row"><span id="tap-c">0:00</span><button id="tap-u">Voltar um verso</button><button id="tap-ok">Concluir aqui</button></div>
+</dialog>
 <dialog id="paste" aria-labelledby="paste-h">
   <div class="dh"><h2 id="paste-h">Letra da música</h2><button id="paste-x">Fechar</button></div>
   <p>Corrija o que foi ouvido errado, ou apague tudo e cole a letra certa, um verso por linha. O tempo de cada palavra e os acordes são encaixados de novo.</p>
@@ -110,11 +117,11 @@
 </dialog>
 <div id="toast" role="status"></div>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script defer src="theory.js?v=4"></script>
-<script defer src="pdf.js?v=4"></script>
-<script defer src="lyrics.js?v=4"></script>
-<script defer src="find.js?v=4"></script>
-<script defer src="listen.js?v=4"></script>
-<script defer src="app.js?v=4"></script>
+<script defer src="theory.js?v=5"></script>
+<script defer src="pdf.js?v=5"></script>
+<script defer src="lyrics.js?v=5"></script>
+<script defer src="find.js?v=5"></script>
+<script defer src="listen.js?v=5"></script>
+<script defer src="app.js?v=5"></script>
 </body>
 </html>

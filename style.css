@@ -113,3 +113,5 @@ dialog .vh:focus-visible+*{outline:3px solid var(--red)}.links a{color:var(--red
  .tools,.stage,#ly{padding-inline:12px}.stage{gap:8px}.stage label{font-size:0;gap:0}.stage button{padding:0 11px;font-size:15px}#full{display:none}
  .meta{grid-template-columns:1fr 1fr;padding:12px}
 }
+
+.tapv{background:var(--wash);border-radius:4px;padding:16px;margin:12px 0;text-align:center}.tapv p{margin:4px 0;min-height:1.4em;opacity:.55}.tapv #tap-n{font-size:1.35rem;font-weight:700;opacity:1}#tap-go{width:100%;min-height:72px;font-size:1.1rem}#tap .row{margin-top:10px;align-items:center;display:flex;gap:8px;flex-wrap:wrap}#tap-c{font-variant-numeric:tabular-nums;min-width:4ch}

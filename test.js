@@ -42,3 +42,8 @@ const sh=T.sheet({t:Array.from({length:25},(_,i)=>i/2),c:[[0,'C'],[10,'G']],m:4,
 const P=F.pair('um dois tres\nquatro cinco\n\nseis sete','[00:01.00]um dois tres\n[00:04.00]quatro cinco\n[00:08.00]seis sete',12);eq(P.prior,[1,4,8]);a(/\n\n/.test(P.text));
 eq(F.rank([{trackName:'Nada a Ver',artistName:'K',plainLyrics:'x'.repeat(40)}],{title:'v mare',artist:''},43).length,0);}
 console.log('OK6');
+
+{const L=require('./lyrics.js'),l=L.deal('[Verso]\num dois tres\nquatro cinco\n\nseis sete oito',2,40);eq(l.length,3);eq(l[0][0][3],'Verso');a(l[0][0][0]===2&&l[2].at(-1)[1]<=40);
+eq(L.tapped(l,[5,9,20],40).map(x=>x[0][0]),[5,9,20]);eq(L.tapped(l,[5,null,20],40)[1][0][0],12.5);const k=L.tapped(l,[5,null,null],40);a(k[1][0][0]>5&&k[2][0][0]>k[1][0][0]&&k[2].at(-1)[1]<=40);}
+// rede: transposições voltam ao tom original
+require('./analysis.js').neural(new Float32Array(11025*5).map((_,i)=>Math.sin(i/9)),async(X,[n])=>{const Y=new Float32Array(n*108*170);for(let k=0;k<n;k++){const d=Y0.shift();for(let t=0;t<108;t++)Y[(k*108+t)*170+(14*(5-d)+1)]=1;}return Y;},null,{keys:[-1,0,1],hop:108}).then(o=>{a(o[5*14+1]>.99);console.log('OK7')});var Y0=[-1,0,1];

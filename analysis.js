@@ -80,7 +80,44 @@ const Analysis = (() => {
   ];
   const ST = []; for (let r = 0; r < 12; r++) for (const [suf, tn, cost] of Q) { const v = new Float32Array(12); let n = 0; for (const [i, w] of tn) { v[(r + i) % 12] = w; n += w * w; } ST.push({ r, suf, cost, v: v.map(z => z / Math.sqrt(n)), set: tn.map(z => (r + z[0]) % 12) }); }
 
-  function analyze(x, opt = {}, progress) {
+  // Espectro de 144 faixas (24 por oitava, a partir do dó 1), igual ao usado no treino da rede de acordes.
+  const CN = 16384, CH = 1024, CB = 144;
+  function spectrum(x, tune = 0) {
+    const run = fft2(CN), q = 1 / (2 ** (1 / 24) - 1), K = [], re = new Float32Array(CN), im = new Float32Array(CN);
+    for (let i = 0; i < CB; i++) {
+      const f = 32.70319566 * 2 ** (i / 24 + tune / 12), L = q * SR / f, a = Math.floor(-L / 2), z = Math.floor(L / 2); let sum = 0; re.fill(0); im.fill(0);
+      for (let t = a; t < z; t++) sum += .5 + .5 * Math.cos(2 * Math.PI * t / L); const g = Math.sqrt(q * SR * 2 / f) / sum / CN;
+      for (let t = a; t < z; t++) { const w = (.5 + .5 * Math.cos(2 * Math.PI * t / L)) * g, j = (t + CN) % CN; re[j] = w * Math.cos(2 * Math.PI * f * t / SR); im[j] = w * Math.sin(2 * Math.PI * f * t / SR); }
+      run(re, im); const c = Math.round(f * CN / SR); let lo = c, hi = c, mx = 0; const m = k => Math.hypot(re[k], im[k]); for (let k = Math.max(1, c - 400); k < Math.min(CN / 2, c + 400); k++) mx = Math.max(mx, m(k)); while (lo > 1 && m(lo - 1) > mx * .004) lo--; while (hi < CN / 2 - 1 && m(hi + 1) > mx * .004) hi++;
+      K.push({ lo, re: re.slice(lo, hi + 1), im: im.slice(lo, hi + 1) });
+    }
+    const F = Math.floor(x.length / CH) + 1, O = new Float32Array(F * CB);
+    for (let f = 0; f < F; f += 2) { // dois quadros reais por transformada
+      for (let i = 0; i < CN; i++) { const j = (i + CN / 2) % CN, a = f * CH - CN / 2 + i; re[j] = x[a] || 0; im[j] = x[a + CH] || 0; } run(re, im);
+      for (let b = 0; b < CB; b++) { const k = K[b]; let ar = 0, ai = 0, br = 0, bi = 0; for (let i = 0, n = k.lo; i < k.re.length; i++, n++) { const p = re[n], u = im[n], v = re[CN - n], w = im[CN - n], xr = (p + v) / 2, xi = (u - w) / 2, yr = (u + w) / 2, yi = (v - p) / 2, kr = k.re[i], ki = k.im[i]; ar += xr * kr + xi * ki; ai += xi * kr - xr * ki; br += yr * kr + yi * ki; bi += yi * kr - yr * ki; }
+        O[f * CB + b] = Math.log(Math.hypot(ar, ai) + 1e-6); if (f + 1 < F) O[(f + 1) * CB + b] = Math.log(Math.hypot(br, bi) + 1e-6); }
+    }
+    return O;
+  }
+  function fft2(n) { // transformada complexa, no lugar
+    const c = new Float32Array(n / 2), s = new Float32Array(n / 2), rev = new Uint32Array(n), bits = Math.log2(n); for (let i = 0; i < n / 2; i++) { c[i] = Math.cos(2 * Math.PI * i / n); s[i] = -Math.sin(2 * Math.PI * i / n); } for (let i = 0; i < n; i++) { let r = 0; for (let b = 0; b < bits; b++) r |= ((i >> b) & 1) << (bits - 1 - b); rev[i] = r; }
+    return (re, im) => { for (let i = 0; i < n; i++) { const j = rev[i]; if (j > i) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } } for (let len = 2; len <= n; len <<= 1) for (let i = 0, h = len / 2, st = n / len; i < n; i += len) for (let j = 0; j < h; j++) { const wr = c[j * st], wi = s[j * st], a = i + j, b = a + h, tr = re[b] * wr - im[b] * wi, ti = re[b] * wi + im[b] * wr; re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti; } };
+  }
+  // Rede de acordes: 170 classes por quadro (12 fundamentais x 14 tipos, desconhecido, nenhum), em log-probabilidade.
+  const NC = 170, WN = 108;
+  async function neural(x, infer, progress, opt = {}) {
+    let e = 0; for (const v of x) e += v * v; e = Math.sqrt(e / x.length) || 1; const y = opt.raw ? x : x.map(v => v * .16 / e), S = spectrum(y, opt.tune || 0), F = S.length / CB, hop = opt.hop || 54, O = new Float32Array(F * NC), W = new Float32Array(F), st = [], keys = opt.keys || [0]; for (const k of keys) for (let a = 0; a < F; a += hop) st.push([a, k]);
+    for (let i = 0; i < st.length; i += 4) {
+      const g = st.slice(i, i + 4), X = new Float32Array(g.length * WN * CB); g.forEach(([a, d], k) => { // d: a mesma música transposta em semitons; as faixas que sobram na borda repetem a última
+        for (let t = 0; t < WN; t++) for (let b = 0, o = (k * WN + t) * CB; b < CB; b++) X[o + b] = a + t < F ? S[(a + t) * CB + Math.min(CB - 1, Math.max(0, b - 2 * d))] : 0; }); const Y = await infer(X, [g.length, WN, CB]);
+      g.forEach(([a, d], k) => { for (let t = 0; t < WN && a + t < F; t++) { const w = .55 - .5 * Math.cos(2 * Math.PI * (t + 1) / (WN + 1)); W[a + t] += w; for (let c = 0; c < NC; c++) O[(a + t) * NC + c] += w * Y[(k * WN + t) * NC + (c < 168 ? (c + 14 * d + 168) % 168 : c)]; } }); progress?.(Math.min(1, (i + 4) / st.length));
+    }
+    for (let f = 0; f < F; f++) for (let c = 0; c < NC; c++) O[f * NC + c] /= W[f]; return O;
+  }
+  const NQ = ['m', '', '°', '+', 'm6', '6', 'm7', 'm(7M)', '7M', '7', '°', 'm7(b5)', 'sus2', '4'], NS = [[0, 3, 7], [0, 4, 7], [0, 3, 6], [0, 4, 8], [0, 3, 7, 9], [0, 4, 7, 9], [0, 3, 7, 10], [0, 3, 7, 11], [0, 4, 7, 11], [0, 4, 7, 10], [0, 3, 6, 9], [0, 3, 6, 10], [0, 2, 7], [0, 5, 7]];
+  const NT = Array.from({ length: 168 }, (_, i) => ({ r: i / 14 | 0, suf: NQ[i % 14], set: NS[i % 14].map(n => (n + (i / 14 | 0)) % 12) })); NT.push({ r: 0, suf: null, set: [] }, { r: 0, suf: null, set: [] });
+
+  function analyze(x, opt = {}, progress, lp) {
     let peak = 0; for (let i = 0; i < x.length; i++) peak = Math.max(peak, Math.abs(x[i])); if (peak < .003 || x.length < SR * 4) throw Error('silencio');
     x = x.map(v => v / peak); progress?.(.02);
     const bt = beats(x, opt.bpm); progress?.(.15);
@@ -96,27 +133,28 @@ const Analysis = (() => {
     // O baixo costuma alternar fundamental e quinta: considera também as batidas vizinhas.
     const bas = raw.map((g, b) => g.map((v, i) => .6 * v + .25 * (raw[b - 1] || g)[i] + .25 * (raw[b + 1] || g)[i] + .15 * (raw[b - 2] || g)[i] + .15 * (raw[b + 2] || g)[i]));
     const like = (c, g, s) => { let v = 0; for (let i = 0; i < 12; i++) v += c[i] * s.v[i]; const o = g[(s.r + 7) % 12]; return v + .2 * g[s.r] + (s.set.includes((s.r + 7) % 12) ? .1 : 0) * o - s.cost; };
-    const em = tre.map((c, b) => ST.map(s => like(c, bas[b], s)));
+    const TB = lp ? NT : ST, fr = SR / CH, em = lp ? tre.map((_, b) => { const a = Math.min(lp.length / NC - 1, Math.round(T[b] * fr)), z = Math.min(lp.length / NC, Math.max(a + 1, Math.round(T[b + 1] * fr))), v = new Float64Array(NC); for (let f = a; f < z; f++) for (let c = 0; c < NC; c++) v[c] += lp[f * NC + c]; v[168] -= 1e3; return v; }) : tre.map((c, b) => ST.map(s => like(c, bas[b], s))), pk = lp ? (opt.pk ?? 20) : 1;
     const decode = pen => {
       let D = Float64Array.from(em[0]); const back = [];
       for (let b = 1; b < nB; b++) { let bi = 0; for (let i = 1; i < D.length; i++) if (D[i] > D[bi]) bi = i; const p = pen(b), nd = new Float64Array(D.length), bk = new Int16Array(D.length); for (let i = 0; i < D.length; i++) { const st = D[i], sw = D[bi] - p; bk[i] = st >= sw ? i : bi; nd[i] = Math.max(st, sw) + em[b][i]; } D = nd; back.push(bk); }
       let i = D.indexOf(Math.max(...D)); const path = [i]; for (let b = back.length - 1; b >= 0; b--) path.unshift(i = back[b][i]); return path;
     };
-    let path = decode(() => .22); progress?.(.9);
+    let path = decode(() => .22 * pk); progress?.(.9);
     // Compasso: onde os acordes mudam e o grave ataca.
     const avg = bt.strong.reduce((a, b) => a + b, 0) / nB || 1; let meter = 4, phase = 0, top = -1;
     const rate = (m, p) => { let s = 0, n = 0, all = 0; for (let b = 0; b < nB; b++) { const w = (b && path[b] !== path[b - 1] ? 1 : 0) + .12 * bt.strong[b] / avg; all += w; if (b % m === p) { s += w; n++; } } return (s / Math.max(1, n)) / (all / nB || 1) / Math.sqrt(m); };
     for (const m of opt.meter ? [opt.meter] : [4, 3]) for (let p = 0; p < m; p++) { const s = rate(m, p) * (m === 3 ? .92 : 1); if (s > top) { top = s; meter = m; phase = p; } }
-    path = decode(b => mod(b - phase, meter) === 0 ? .1 : meter === 4 && mod(b - phase, 4) === 2 ? .2 : .36);
+    path = decode(b => pk * (mod(b - phase, meter) === 0 ? .1 : meter === 4 && mod(b - phase, 4) === 2 ? .2 : .36));
     // Segmentos: baixo invertido e tensões com a média do trecho inteiro.
-    const dm = [...deep].sort((a, b) => a - b)[nB >> 1], med = [...loud].sort((a, b) => a - b)[nB >> 1], quiet = b => loud[b] < med * .04, segs = [];
+    const dm = [...deep].sort((a, b) => a - b)[nB >> 1], med = [...loud].sort((a, b) => a - b)[nB >> 1], quiet = b => loud[b] < med * .04 || TB[path[b]].suf === null, segs = [];
     for (let b = 0; b < nB;) {
       const q = quiet(b); let z = b + 1; while (z < nB && quiet(z) === q && (q || path[z] === path[b])) z++;
       if (q) { segs.push([b, '']); b = z; continue; }
       const c = new Float32Array(12), g = new Float32Array(12); for (let k = b; k < z; k++) for (let i = 0; i < 12; i++) { c[i] += tre[k][i] / (z - b); g[i] += raw[k][i] / (z - b); }
-      const s = ST[path[b]], R = i => c[(s.r + i) % 12], core = Math.max(R(0), R(4), R(3)); let suf = s.suf, bass = ''; const ten = [];
+      const s = TB[path[b]], R = i => c[(s.r + i) % 12], core = Math.max(R(0), R(4), R(3)); let suf = s.suf, bass = ''; const ten = [];
       if (z - b >= 2) {
-        if (/^(7|7M|m7)$/.test(suf)) { if (R(2) > .74 * core) ten.push('9'); else if (suf === '7' && R(1) > .74 * core) ten.push('b9'); if (suf === '7' && R(9) > .76 * core) ten.push('13'); else if (suf === '7' && R(8) > .76 * core) ten.push('b13'); }
+        if (lp) { } // com a rede, sem tensões: medidas em 100 gravações, vinham da melodia e quase nunca estavam no acorde
+        else if (/^(7|7M|m7)$/.test(suf)) { if (R(2) > .74 * core) ten.push('9'); else if (suf === '7' && R(1) > .74 * core) ten.push('b9'); if (suf === '7' && R(9) > .76 * core) ten.push('13'); else if (suf === '7' && R(8) > .76 * core) ten.push('b13'); }
         else if (suf === '' && R(2) > .8 * core) suf = 'add9';
         else if (suf === '6' && R(2) > .76 * core) suf = '6/9';
         if (ten.length) suf += '(' + ten.join('/') + ')';
@@ -126,9 +164,17 @@ const Analysis = (() => {
       segs.push([b, NN[s.r] + suf + bass]); b = z;
     }
     progress?.(1);
-    return { t: T.map(v => Math.round(v * 100) / 100), c: segs, m: meter, p: phase, bpm: Math.round(bt.bpm), tune: Math.round(nt.tune * 100), pc: path.map(i => ST[i].r) };
+    return { t: T.map(v => Math.round(v * 100) / 100), c: segs, m: meter, p: phase, bpm: Math.round(bt.bpm), tune: Math.round(nt.tune * 100), pc: path.map(i => TB[i].r), net: !!lp };
   }
-  return { analyze, SR };
+  // No Worker: abre a rede (ONNX Runtime em WASM), ouve e monta a cifra. Sem a rede, usa a análise simples.
+  async function full(x, opt, net, progress) {
+    if (!net) return analyze(x, opt, progress); importScripts('ort.wasm.min.js'); ort.env.wasm.numThreads = 1; ort.env.wasm.wasmPaths = net.base; ort.env.wasm.wasmBinary = await net.wasm.arrayBuffer();
+    const S = await ort.InferenceSession.create(new Uint8Array(await net.ac.arrayBuffer()), { executionProviders: ['wasm'] }), lp = await neural(x, async (X, d) => (await S.run({ x: new ort.Tensor('float32', X, d) })).y.data, p => progress(.6 * p), { keys: [-1, 0, 1] });
+    return analyze(x, opt, p => progress(.6 + .4 * p), lp);
+  }
+  return { analyze, neural, spectrum, full, SR };
 })();
 if (typeof module !== 'undefined') module.exports = Analysis;
-else if (typeof window === 'undefined') onmessage = e => { try { postMessage({ ok: Analysis.analyze(e.data.x, e.data.opt, p => postMessage({ p })) }); } catch (err) { postMessage({ err: String(err.message) }); } };
+else if (typeof window === 'undefined') onmessage = async e => {
+  const { x, opt, net } = e.data, p = p => postMessage({ p }); try { let r; try { r = await Analysis.full(x, opt, net, p); } catch (err) { if (!net || /^(silencio|curto)$/.test(err.message)) throw err; console.warn(err); r = Analysis.analyze(x, opt, p); } postMessage({ ok: r }); } catch (err) { postMessage({ err: String(err.message) }); }
+};
